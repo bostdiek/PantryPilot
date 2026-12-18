@@ -326,6 +326,14 @@ class TestDirectOpenAIChat:
         assert model.model_name == settings.CHAT_MODEL
         assert get_chat_model_details(settings) == ("gemini", settings.CHAT_MODEL, None)
 
+    @pytest.mark.parametrize("value", ["", "  "])
+    def test_empty_override_env_disables_override(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("CHAT_PROVIDER_OVERRIDE", value)
+
+        assert Settings(SECRET_KEY="test").CHAT_PROVIDER_OVERRIDE is None
+
     def test_invalid_reasoning_effort_is_rejected(self) -> None:
         with pytest.raises(ValidationError, match="OPENAI_CHAT_REASONING_EFFORT"):
             Settings(SECRET_KEY="test", OPENAI_CHAT_REASONING_EFFORT="invalid")  # type: ignore[arg-type]

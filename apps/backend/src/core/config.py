@@ -104,6 +104,14 @@ class Settings(BaseSettings):
     APPLICATIONINSIGHTS_CONNECTION_STRING: str | None = None
     OTEL_SERVICE_NAME: str = "pantrypilot-backend"
 
+    @field_validator("CHAT_PROVIDER_OVERRIDE", mode="before")
+    @classmethod
+    def normalize_chat_provider_override(cls, v: object) -> object:
+        """Treat an empty or whitespace-only override as disabled."""
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: object) -> list[str]:
