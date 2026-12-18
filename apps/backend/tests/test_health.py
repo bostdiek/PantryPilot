@@ -33,7 +33,9 @@ class TestHealthCheck:
     """Tests for basic health check endpoint."""
 
     @patch("api.v1.health.get_settings")
-    def test_version_info_returns_build_identity(self, mock_settings: MagicMock) -> None:
+    def test_version_info_returns_build_identity(
+        self, mock_settings: MagicMock
+    ) -> None:
         mock_settings.return_value.BUILD_COMMIT_SHA = "a" * 40
         mock_settings.return_value.IMAGE_VERSION = "a" * 40
 
