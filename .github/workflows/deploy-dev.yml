@@ -5,6 +5,11 @@ name: Deploy to Dev
 
 on:
   workflow_dispatch:
+    inputs:
+      image_digest:
+        description: "Exact backend image digest for the selected commit"
+        required: true
+        type: string
   workflow_run:
     workflows: ["Build Container Images"]
     types: [completed]
@@ -18,6 +23,52 @@ env:
   AZURE_RESOURCE_GROUP: rg-pantrypilot-dev
 
 jobs:
+  resolve-image:
+    name: Validate Backend Image
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    environment: dev
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.backend-image.outputs.digest }}
+      commit-sha: ${{ steps.backend-image.outputs.commit-sha }}
+      revision-suffix: ${{ steps.backend-image.outputs.revision-suffix }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      - name: Download image digest from build
+        if: ${{ github.event_name == 'workflow_run' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-image-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
+          path: ${{ runner.temp }}/backend-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Select immutable backend image
+        id: backend-image
+        env:
+          ACR_NAME: ${{ secrets.ACR_NAME }}
+          ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }}
+          EVENT_NAME: ${{ github.event_name }}
+          IMAGE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          BUILD_RUN_ID: ${{ github.event.workflow_run.id }}
+          BUILD_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          MANUAL_IMAGE_DIGEST: ${{ inputs.image_digest }}
+        run: bash scripts/resolve-backend-image.sh
+
   inspect-dev-hosting:
     name: Inspect Existing Dev Hosting
     runs-on: ubuntu-latest
@@ -63,10 +114,9 @@ jobs:
   deploy-infrastructure:
     name: Deploy Infrastructure
     runs-on: ubuntu-latest
-    needs: [inspect-dev-hosting, run-migrations]
+    needs: [inspect-dev-hosting, resolve-image, run-migrations]
     environment: dev
     permissions:
-      actions: read
       contents: read
       id-token: write
 
@@ -76,9 +126,6 @@ jobs:
       static-web-app-url: ${{ steps.deploy.outputs.staticWebAppUrl }}
       key-vault-name: ${{ steps.deploy.outputs.keyVaultName }}
       static-web-app-name: ${{ steps.deploy.outputs.staticWebAppName }}
-      backend-image-digest: ${{ steps.backend-image.outputs.digest }}
-      backend-commit-sha: ${{ steps.backend-image.outputs.commit-sha }}
-      backend-revision-suffix: ${{ steps.backend-image.outputs.revision-suffix }}
 
     steps:
       - name: Checkout code
@@ -86,30 +133,12 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Download image digest from build
-        if: ${{ github.event_name == 'workflow_run' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: backend-image-${{ github.event.workflow_run.head_sha }}
-          path: ${{ runner.temp }}/backend-image
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Log in to Azure
         uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Select immutable backend image
-        id: backend-image
-        env:
-          ACR_NAME: ${{ secrets.ACR_NAME }}
-          ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }}
-          EVENT_NAME: ${{ github.event_name }}
-          IMAGE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-        run: bash scripts/resolve-backend-image.sh
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -150,8 +179,8 @@ jobs:
           parameters-file: ./infra/parameters/main.dev.bicepparam
         env:
           AZURE_LOCATION: "Central US"
-          BACKEND_IMAGE: ${{ steps.backend-image.outputs.image }}
-          BACKEND_REVISION_SUFFIX: ${{ steps.backend-image.outputs.revision-suffix }}
+          BACKEND_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@${{ needs.resolve-image.outputs.digest }}
+          BACKEND_REVISION_SUFFIX: ${{ needs.resolve-image.outputs.revision-suffix }}
           AZURE_UNIQUE_SUFFIX: ${{ needs.inspect-dev-hosting.outputs.suffix }}
           DEV_BACKEND_CUSTOM_DOMAINS: ${{ steps.hosting.outputs.backend-domains }}
           DEV_CUSTOM_DOMAINS_ENABLED: ${{ needs.inspect-dev-hosting.outputs.enabled }}
@@ -179,10 +208,7 @@ jobs:
   run-migrations:
     name: Run Database Migrations
     runs-on: ubuntu-latest
-    needs: inspect-dev-hosting
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    needs: [inspect-dev-hosting, resolve-image]
     environment: dev
     permissions:
       contents: read
@@ -274,7 +300,7 @@ jobs:
   update-container-app:
     name: Update Container App
     runs-on: ubuntu-latest
-    needs: [deploy-infrastructure, run-migrations]
+    needs: [resolve-image, deploy-infrastructure, run-migrations]
     environment: dev
     permissions:
       contents: read
@@ -298,9 +324,9 @@ jobs:
           AZURE_RESOURCE_GROUP: ${{ env.AZURE_RESOURCE_GROUP }}
           CONTAINER_APP_NAME: pantrypilot-backend-dev
           BACKEND_URL: ${{ needs.deploy-infrastructure.outputs.backend-url }}
-          EXPECTED_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@${{ needs.deploy-infrastructure.outputs.backend-image-digest }}
-          EXPECTED_SHA: ${{ needs.deploy-infrastructure.outputs.backend-commit-sha }}
-          EXPECTED_SUFFIX: ${{ needs.deploy-infrastructure.outputs.backend-revision-suffix }}
+          EXPECTED_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@${{ needs.resolve-image.outputs.digest }}
+          EXPECTED_SHA: ${{ needs.resolve-image.outputs.commit-sha }}
+          EXPECTED_SUFFIX: ${{ needs.resolve-image.outputs.revision-suffix }}
         run: bash scripts/verify-containerapp-deployment.sh
 
       - name: Output deployment summary
@@ -309,9 +335,9 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Backend:** ${{ needs.deploy-infrastructure.outputs.backend-url }}" >> $GITHUB_STEP_SUMMARY
           echo "**Frontend:** https://${{ needs.deploy-infrastructure.outputs.static-web-app-url }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Image digest:** ${{ needs.deploy-infrastructure.outputs.backend-image-digest }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Revision:** ${{ needs.deploy-infrastructure.outputs.backend-revision-suffix }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Commit:** ${{ needs.deploy-infrastructure.outputs.backend-commit-sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Image digest:** ${{ needs.resolve-image.outputs.digest }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Revision:** ${{ needs.resolve-image.outputs.revision-suffix }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ needs.resolve-image.outputs.commit-sha }}" >> $GITHUB_STEP_SUMMARY
 
   deploy-frontend:
     name: Deploy Frontend to SWA

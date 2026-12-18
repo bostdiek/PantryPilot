@@ -18,16 +18,18 @@ if [[ "$EVENT_NAME" == "workflow_run" ]]; then
   fi
   ARTIFACT_SHA=$(jq -r '.commit_sha // empty' "$METADATA")
   IMAGE_DIGEST=$(jq -r '.digest // empty' "$METADATA")
-  if [[ "$ARTIFACT_SHA" != "$IMAGE_SHA" ]]; then
-    echo "::error::The image artifact commit does not match the triggering workflow run."
+  ARTIFACT_RUN_ID=$(jq -r '.run_id // empty' "$METADATA")
+  ARTIFACT_ATTEMPT=$(jq -r '.run_attempt // empty' "$METADATA")
+  if [[ "$ARTIFACT_SHA" != "$IMAGE_SHA" || "$ARTIFACT_RUN_ID" != "$BUILD_RUN_ID" ||
+        "$ARTIFACT_ATTEMPT" != "$BUILD_RUN_ATTEMPT" ]]; then
+    echo "::error::The image artifact does not match the triggering build commit, run, and attempt."
     exit 1
   fi
+elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+  IMAGE_DIGEST="$MANUAL_IMAGE_DIGEST"
 else
-  az acr login --name "$ACR_NAME"
-  IMAGE_DIGEST=$(az acr manifest show-metadata \
-    --registry "$ACR_NAME" \
-    --name "pantrypilot-backend:$IMAGE_SHA" \
-    --query digest -o tsv)
+  echo "::error::Unsupported deployment event: $EVENT_NAME"
+  exit 1
 fi
 
 if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -35,7 +37,15 @@ if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 
+IMAGE="$ACR_LOGIN_SERVER/pantrypilot-backend@$IMAGE_DIGEST"
+az acr login --name "$ACR_NAME"
+docker pull --quiet "$IMAGE"
+IMAGE_COMMIT=$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE")
+if [[ "$IMAGE_COMMIT" != "$IMAGE_SHA" ]]; then
+  echo "::error::The image build commit does not match the selected source commit."
+  exit 1
+fi
+
 echo "commit-sha=$IMAGE_SHA" >> "$GITHUB_OUTPUT"
-echo "image=$ACR_LOGIN_SERVER/pantrypilot-backend@$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
 echo "digest=$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
 echo "revision-suffix=sha-${IMAGE_SHA:0:12}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"

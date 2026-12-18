@@ -71,7 +71,6 @@ jobs:
     environment: ${{ needs.determine-environment.outputs.environment }}
     permissions:
       contents: read
-      actions: write
       id-token: write # Required for OIDC authentication
 
     steps:
@@ -130,23 +129,17 @@ jobs:
             echo "::error::The image build did not return a valid OCI digest."
             exit 1
           fi
-          printf '{"commit_sha":"%s","digest":"%s"}\n' \
-            "$GITHUB_SHA" "$IMAGE_DIGEST" > "$RUNNER_TEMP/backend-image.json"
+          printf '{"commit_sha":"%s","digest":"%s","run_id":"%s","run_attempt":"%s"}\n' \
+            "$GITHUB_SHA" "$IMAGE_DIGEST" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            > "$RUNNER_TEMP/backend-image.json"
 
       - name: Upload image digest
         uses: actions/upload-artifact@v4
         with:
-          name: backend-image-${{ github.sha }}
+          name: backend-image-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/backend-image.json
           if-no-files-found: error
           retention-days: 30
-
-      - name: Purge old ACR images
-        run: |
-          az acr run \
-            --cmd "acr purge --filter '${{ env.IMAGE_NAME }}:[0-9a-f]{40}' --ago 30d --untagged --keep 10" \
-            --registry ${{ secrets.ACR_NAME }} \
-            /dev/null || echo "⚠️ ACR purge failed (non-blocking)"
 
       - name: Output image info
         run: |

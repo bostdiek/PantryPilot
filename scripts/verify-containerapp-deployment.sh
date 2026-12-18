@@ -33,13 +33,22 @@ while (( SECONDS < deadline )); do
       -o json)
     if jq -e --arg image "$EXPECTED_IMAGE" '
       .properties.provisioningState == "Provisioned"
-      and .properties.runningState == "Running"
+      and (.properties.runningState == "Running" or .properties.runningState == "RunningAtMaxScale")
       and .properties.healthState == "Healthy"
       and any(.properties.template.containers[]?;
         .name == "pantrypilot-backend" and .image == $image)
     ' <<< "$revision_json" >/dev/null; then
       ready=true
       break
+    fi
+    revision_fqdn=$(jq -r '.properties.fqdn // empty' <<< "$revision_json")
+    if [[ -n "$revision_fqdn" ]]; then
+      if ! curl --fail --silent --show-error --connect-timeout 3 --max-time 5 \
+        "https://${revision_fqdn}/api/v1/health" >/dev/null; then
+        echo "Revision warm-up request failed; continuing readiness checks."
+      fi
+    else
+      echo "Revision FQDN is not available yet; continuing readiness checks."
     fi
   fi
   sleep 10

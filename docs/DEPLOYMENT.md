@@ -74,13 +74,17 @@ Deployment waits for the expected Container Apps revision to become healthy,
 routes 100% of ingress traffic to it, checks the active revision's image
 reference, and verifies that `/api/v1/version` reports the triggering commit
 SHA. A failed identity, readiness, or traffic check fails the deployment.
-Container Apps retains prior inactive revisions for activation, and the ACR
-purge keeps the 10 newest SHA-tagged images plus images younger than 30 days
-for rollback.
+Container Apps retains prior inactive revisions for activation. Automatic ACR
+purge is disabled because age-based cleanup can delete images still referenced
+by revisions. Images accumulate until a reference-aware retention policy is in
+place; verify revision references before any manual cleanup.
 
-Manual workflow dispatch selects the SHA corresponding to the selected branch
-and requires that the matching SHA-tagged image already exists in ACR. Run
-`Build Container Images` first if it does not.
+Manual workflow dispatch requires the exact `sha256:...` image digest from the
+target environment's build, as well as the branch or ref used to build it. The
+workflow pulls that digest and checks its source commit label against the
+selected ref before running migrations. SHA tags are for traceability and may
+move on a rebuild. A rollback must use a retained digest and its matching
+source ref, and requires a separate database compatibility assessment.
 
 ## Environment Configuration
 
