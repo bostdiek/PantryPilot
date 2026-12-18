@@ -7,6 +7,7 @@
 # DEVELOPMENT STAGE
 # =============================================================================
 FROM node:24-alpine AS development
+ARG NPM_CONFIG_REGISTRY
 
 # Install system dependencies for development (git for some npm packages)
 RUN apk add --no-cache git

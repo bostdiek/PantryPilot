@@ -19,18 +19,20 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic_ai.models import Model
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import (
     OpenAIChatModel,
     OpenAIChatModelSettings,
+    OpenAIResponsesModel,
+    OpenAIResponsesModelSettings,
 )
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from core.config import get_settings
+from core.config import Settings, get_settings
 
 
 # OpenAI reasoning models that support reasoning_effort parameter
@@ -50,6 +52,39 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_ChatReasoningEffort = Literal["none", "low", "medium", "high", "xhigh"]
+
+
+class ChatConfigurationError(ValueError):
+    """A chat-specific configuration needs operator attention."""
+
+
+def _resolve_chat_model_details(
+    settings: Settings,
+) -> tuple[str, str, _ChatReasoningEffort | None]:
+    """Resolve the configured chat provider, model and reasoning effort."""
+    if getattr(settings, "CHAT_PROVIDER_OVERRIDE", None) == "openai":
+        return (
+            "openai",
+            settings.OPENAI_CHAT_MODEL,
+            settings.OPENAI_CHAT_REASONING_EFFORT,
+        )
+    if settings.LLM_PROVIDER == "azure_openai":
+        if _validate_azure_credentials(settings):
+            effort: _ChatReasoningEffort | None = (
+                "low" if settings.CHAT_MODEL in REASONING_MODELS else None
+            )
+            return "azure_openai", settings.CHAT_MODEL, effort
+        return "gemini", settings.CHAT_MODEL, None
+    return settings.LLM_PROVIDER, settings.CHAT_MODEL, None
+
+
+def get_chat_model_details(
+    settings: Settings,
+) -> tuple[str, str, _ChatReasoningEffort | None]:
+    """Return the effective chat provider, model and configured reasoning effort."""
+    return _resolve_chat_model_details(settings)
+
 
 def _normalize_azure_endpoint(endpoint: str) -> str:
     """Normalize Azure OpenAI endpoint.
@@ -67,9 +102,9 @@ def _is_azure_provider() -> bool:
     return settings.LLM_PROVIDER == "azure_openai"
 
 
-def _validate_azure_credentials() -> bool:
+def _validate_azure_credentials(settings: Settings | None = None) -> bool:
     """Validate that Azure OpenAI credentials are properly configured."""
-    settings = get_settings()
+    settings = settings or get_settings()
     if (
         not settings.AZURE_OPENAI_ENDPOINT
         or not settings.AZURE_OPENAI_API_KEY
@@ -82,9 +117,9 @@ def _validate_azure_credentials() -> bool:
     return True
 
 
-def _validate_gemini_credentials() -> bool:
+def _validate_gemini_credentials(settings: Settings | None = None) -> bool:
     """Validate that Gemini API key is configured."""
-    settings = get_settings()
+    settings = settings or get_settings()
     if not settings.GEMINI_API_KEY:
         logger.warning("Gemini API key not configured")
         return False
@@ -154,12 +189,37 @@ def get_chat_model(http_client: AsyncClient | None = None) -> Model:
     """
     settings = get_settings()
 
-    if _is_azure_provider() and _validate_azure_credentials():
-        logger.info(f"Using Azure OpenAI chat model: {settings.CHAT_MODEL}")
-        return _create_azure_model(settings.CHAT_MODEL, http_client)
+    provider_name, model_name, reasoning_effort = _resolve_chat_model_details(settings)
+
+    if provider_name == "openai":
+        if not settings.OPENAI_API_KEY or not settings.OPENAI_API_KEY.strip():
+            raise ChatConfigurationError(
+                "CHAT_PROVIDER_OVERRIDE=openai requires OPENAI_API_KEY. "
+                "Set it in the backend environment and restart the backend."
+            )
+        provider = OpenAIProvider(
+            base_url="https://api.openai.com/v1",
+            api_key=settings.OPENAI_API_KEY,
+            http_client=http_client,
+        )
+        model_settings: OpenAIResponsesModelSettings = {
+            "openai_reasoning_effort": reasoning_effort,
+        }
+        logger.info(
+            "Using direct OpenAI chat model: %s (reasoning effort: %s)",
+            model_name,
+            reasoning_effort,
+        )
+        return OpenAIResponsesModel(
+            model_name, provider=provider, settings=model_settings
+        )
+
+    if provider_name == "azure_openai":
+        logger.info("Using Azure OpenAI chat model: %s", model_name)
+        return _create_azure_model(model_name, http_client)
 
     # Fallback to Gemini - validate credentials
-    if not _validate_gemini_credentials():
+    if not _validate_gemini_credentials(settings):
         raise ValueError(
             "No valid LLM provider configured. Either set Azure OpenAI "
             "credentials (AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY) "

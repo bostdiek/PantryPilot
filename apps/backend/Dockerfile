@@ -7,6 +7,7 @@
 # DEVELOPMENT STAGE
 # =============================================================================
 FROM python:3.12-slim-bookworm AS development
+ARG UV_DEFAULT_INDEX
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -30,14 +31,16 @@ COPY pyproject.toml uv.lock ./
 
 # Install dependencies only (not the project itself) for better caching
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-install-project --group dev
+    if [ -n "${UV_DEFAULT_INDEX}" ]; then uv lock; fi \
+    && uv sync --locked --no-install-project --group dev
 
 # Copy the entire project
 COPY . .
 
 # Install the project in editable mode for development
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --group dev
+    if [ -n "${UV_DEFAULT_INDEX}" ]; then uv lock; fi \
+    && uv sync --locked --group dev
 
 # Create non-root user for security
 RUN groupadd -r app && useradd -r -g app app

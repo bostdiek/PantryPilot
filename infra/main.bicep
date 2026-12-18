@@ -48,6 +48,19 @@ param braveSearchApiKey string = ''
 @secure()
 param geminiApiKey string = ''
 
+@description('Enable direct OpenAI for chat only.')
+param isDirectOpenAIChatEnabled bool = false
+
+@description('Direct OpenAI API key for chat.')
+@secure()
+param openAIApiKey string?
+
+@description('Direct OpenAI chat model.')
+param openAIChatModel string = 'gpt-6-luna'
+
+@description('Reasoning effort for direct OpenAI chat.')
+param openAIChatReasoningEffort 'none' | 'low' | 'medium' | 'high' | 'xhigh' = 'low'
+
 @description('Deploy Azure OpenAI resources (can deploy without using for LLM)')
 param deployAzureOpenAI bool = false
 
@@ -164,6 +177,7 @@ module keyVault 'modules/keyvault.bicep' = {
       upstashRedisRestToken: upstashRedisRestToken
       braveSearchApiKey: braveSearchApiKey
       geminiApiKey: geminiApiKey
+      openAIApiKey: isDirectOpenAIChatEnabled ? (openAIApiKey ?? '') : ''
       // Use API key from created Azure OpenAI resource if deployed, otherwise use provided key
       azureOpenAIApiKey: resolvedAzureOpenAIApiKey
     }
@@ -345,6 +359,9 @@ module containerApps 'modules/containerapps.bicep' = {
     frontendUrl: frontendUrl
     braveSearchApiKey: braveSearchApiKey
     geminiApiKey: geminiApiKey
+    isDirectOpenAIChatEnabled: isDirectOpenAIChatEnabled
+    openAIChatModel: openAIChatModel
+    openAIChatReasoningEffort: openAIChatReasoningEffort
     // Azure OpenAI configuration (when deployed)
     azureOpenAIEndpoint: useAzureOpenAI ? resolvedAzureOpenAIEndpoint : ''
     azureOpenAIApiKey: useAzureOpenAI ? resolvedAzureOpenAIApiKey : ''

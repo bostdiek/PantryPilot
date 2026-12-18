@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from pydantic_ai import Agent as PydanticAgent, AgentRunResultEvent, UsageLimits
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -62,6 +63,7 @@ from schemas.chat_streaming import (
     RecipeConversationContext,
 )
 from schemas.chat_tools import ToolCancelRequest, ToolCancelResponse, ToolResultEnvelope
+from services.ai.model_factory import ChatConfigurationError, get_chat_model_details
 from services.chat_agent import (
     CHAT_SYSTEM_PROMPT,
     ChatAgentDeps,
@@ -372,8 +374,7 @@ def _extract_model_metadata(agent_result: object | None) -> tuple[str, str | Non
             return (str(model_name), str(model_version) if model_version else None)
 
     settings = get_settings()
-    provider = settings.LLM_PROVIDER
-    model_name = settings.CHAT_MODEL
+    provider, model_name, _ = get_chat_model_details(settings)
     return (f"{provider}:{model_name}", None)
 
 
@@ -432,12 +433,49 @@ def _resolve_current_datetime(
     return parsed_utc
 
 
-def _get_user_friendly_error_message(exc: Exception) -> str:
+def _get_user_friendly_error_message(
+    exc: Exception,
+    provider: str | None = None,
+) -> str:
     """Convert technical exceptions to user-friendly error messages.
 
     Handles common AI API errors like rate limits and overloaded models
     with actionable guidance for users.
     """
+    if isinstance(exc, ChatConfigurationError):
+        logger.error("Chat configuration error: %s", exc)
+        return (
+            "Chat is temporarily unavailable due to a configuration issue. "
+            "Please try again later."
+        )
+    provider_errors = {
+        400: (
+            "The AI provider rejected the request. Check the model and reasoning "
+            "effort configuration, then try again."
+        ),
+        401: (
+            "The AI provider rejected the request. Check the backend's API key, "
+            "model access, and billing configuration."
+        ),
+        403: (
+            "The AI provider rejected the request. Check the backend's API key, "
+            "model access, and billing configuration."
+        ),
+        404: (
+            "The AI model was not found. "
+            "Check the backend's model configuration and access."
+        ),
+        429: (
+            "The AI provider's rate limit or quota was reached. Try again later "
+            "or check provider billing and limits."
+        ),
+    }
+    if (
+        provider == "openai"
+        and isinstance(exc, ModelHTTPError)
+        and exc.status_code in provider_errors
+    ):
+        return provider_errors[exc.status_code]
     exc_str = str(exc).lower()
 
     # Gemini API overload / service unavailable
@@ -1753,8 +1791,6 @@ async def stream_chat_message(  # noqa: C901
             current_user=current_user,
         )
 
-    agent = get_chat_agent()
-
     # Save the user's message to the conversation
     user_message = ChatMessage(
         conversation_id=conversation_id,
@@ -1791,6 +1827,7 @@ async def stream_chat_message(  # noqa: C901
         run_started_at = time.monotonic()
         provider: str | None = None
         model_name: str | None = None
+        reasoning_effort: str | None = None
         tool_calls_by_id: dict[str, _ToolCallStart] = {}
         # Counter for tool call ordering (use list for mutability in nested scope)
         tool_call_order: list[int] = [0]
@@ -1810,8 +1847,7 @@ async def stream_chat_message(  # noqa: C901
         ).to_sse()
         try:
             settings = get_settings()
-            provider = settings.LLM_PROVIDER
-            model_name = settings.CHAT_MODEL
+            provider, model_name, reasoning_effort = get_chat_model_details(settings)
             with _tracer.start_as_current_span("assistant_message") as message_span:
                 record_product_telemetry_event(
                     message_span,
@@ -1821,9 +1857,11 @@ async def stream_chat_message(  # noqa: C901
                     conversation_id=str(conversation_id),
                     provider=provider,
                     model_name=model_name,
+                    reasoning_effort=reasoning_effort,
                     streamed=True,
                 )
                 message_span.set_attribute("message_id", str(message_id))
+                agent = get_chat_agent()
 
                 # Extract timezone context from client
                 client_ctx = payload.client_context or {}
@@ -1980,7 +2018,9 @@ async def stream_chat_message(  # noqa: C901
                     prompt_tokens, completion_tokens, total_tokens = (
                         _extract_usage_metrics(agent_result)
                     )
-                    model_name, model_version = _extract_model_metadata(agent_result)
+                    training_model_name, model_version = _extract_model_metadata(
+                        agent_result
+                    )
                     latency_ms = int((time.monotonic() - run_started_at) * 1000)
 
                     # Add LLM usage metadata to the main assistant span so traces
@@ -2035,7 +2075,7 @@ async def stream_chat_message(  # noqa: C901
                         raw_prompt=json.dumps(history_data),
                         raw_response=raw_output_for_training,
                         tool_calls=tool_calls_data,
-                        model_name=model_name,
+                        model_name=training_model_name,
                         model_version=model_version,
                         prompt_tokens=prompt_tokens,
                         completion_tokens=completion_tokens,
@@ -2081,6 +2121,7 @@ async def stream_chat_message(  # noqa: C901
                     conversation_id=str(conversation_id),
                     provider=provider,
                     model_name=model_name,
+                    reasoning_effort=reasoning_effort,
                     success=True,
                     latency_ms=latency_ms,
                     tool_count=len(tool_calls_by_id),
@@ -2116,6 +2157,7 @@ async def stream_chat_message(  # noqa: C901
                         conversation_id=str(conversation_id),
                         provider=provider,
                         model_name=model_name,
+                        reasoning_effort=reasoning_effort,
                         success=False,
                         latency_ms=latency_ms,
                         error_type=type(exc).__name__,
@@ -2132,7 +2174,7 @@ async def stream_chat_message(  # noqa: C901
             await _mark_message_as_failed(db, message_id)
 
             # Provide user-friendly error messages for common API issues
-            error_message = _get_user_friendly_error_message(exc)
+            error_message = _get_user_friendly_error_message(exc, provider=provider)
             yield ChatSseEvent(
                 event="error",
                 conversation_id=conversation_id,

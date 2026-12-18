@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -224,6 +225,7 @@ class TestGenerateConversationTitle:
 
     async def test_logs_generation_info(self, caplog: pytest.LogCaptureFixture) -> None:
         """Test logs information about title generation."""
+        caplog.set_level(logging.INFO, logger="services.chat_title_generator")
         messages = self._make_sufficient_messages()
 
         mock_result = MagicMock()

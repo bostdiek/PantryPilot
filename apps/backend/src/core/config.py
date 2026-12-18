@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # AI / LLM Provider Configuration (model-agnostic)
     # LLM_PROVIDER: "gemini" or "azure_openai" - selects which provider to use
     LLM_PROVIDER: Literal["gemini", "azure_openai"] = "gemini"
+    # Optional direct OpenAI override for Nibble chat only.
+    CHAT_PROVIDER_OVERRIDE: Literal["openai"] | None = None
+    OPENAI_CHAT_MODEL: str = "gpt-6-luna"
+    OPENAI_CHAT_REASONING_EFFORT: Literal["none", "low", "medium", "high", "xhigh"] = (
+        "low"
+    )
+    OPENAI_API_KEY: str | None = None
 
     # Model names - generic names that apply to either provider
     # These are used by the model factory to select the appropriate model
