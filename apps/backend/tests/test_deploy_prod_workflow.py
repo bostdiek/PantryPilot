@@ -117,6 +117,14 @@ def test_given_build_then_deploy_uses_its_digest_and_verifies_identity(
     assert deploy_step["env"]["BACKEND_REVISION_SUFFIX"] == (
         "${{ steps.backend-image.outputs.revision-suffix }}"
     )
+    assert (
+        workflow["jobs"]["deploy-infrastructure"]["outputs"]["backend-image-digest"]
+        == "${{ steps.backend-image.outputs.digest }}"
+    )
+    assert verification_step["env"]["EXPECTED_IMAGE"] == (
+        "${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@"
+        "${{ needs.deploy-infrastructure.outputs.backend-image-digest }}"
+    )
     assert verification_step["run"] == "bash scripts/verify-containerapp-deployment.sh"
     assert "Checkout deployment verification script" in workflow_text
     assert f":{environment}" not in workflow_text
@@ -151,9 +159,11 @@ def test_image_artifact_is_pinned_and_reruns_get_distinct_suffixes(
     assert lines == [
         "commit-sha=" + "a" * 40,
         f"image=test.azurecr.io/pantrypilot-backend@{digest}",
+        f"digest={digest}",
         "revision-suffix=sha-aaaaaaaaaaaa-123-1",
         "commit-sha=" + "a" * 40,
         f"image=test.azurecr.io/pantrypilot-backend@{digest}",
+        f"digest={digest}",
         "revision-suffix=sha-aaaaaaaaaaaa-123-2",
     ]
 

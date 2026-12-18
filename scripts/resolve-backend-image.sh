@@ -37,4 +37,5 @@ fi
 
 echo "commit-sha=$IMAGE_SHA" >> "$GITHUB_OUTPUT"
 echo "image=$ACR_LOGIN_SERVER/pantrypilot-backend@$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
+echo "digest=$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
 echo "revision-suffix=sha-${IMAGE_SHA:0:12}-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"

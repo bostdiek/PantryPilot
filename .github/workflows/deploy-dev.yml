@@ -76,7 +76,7 @@ jobs:
       static-web-app-url: ${{ steps.deploy.outputs.staticWebAppUrl }}
       key-vault-name: ${{ steps.deploy.outputs.keyVaultName }}
       static-web-app-name: ${{ steps.deploy.outputs.staticWebAppName }}
-      backend-image: ${{ steps.backend-image.outputs.image }}
+      backend-image-digest: ${{ steps.backend-image.outputs.digest }}
       backend-commit-sha: ${{ steps.backend-image.outputs.commit-sha }}
       backend-revision-suffix: ${{ steps.backend-image.outputs.revision-suffix }}
 
@@ -298,7 +298,7 @@ jobs:
           AZURE_RESOURCE_GROUP: ${{ env.AZURE_RESOURCE_GROUP }}
           CONTAINER_APP_NAME: pantrypilot-backend-dev
           BACKEND_URL: ${{ needs.deploy-infrastructure.outputs.backend-url }}
-          EXPECTED_IMAGE: ${{ needs.deploy-infrastructure.outputs.backend-image }}
+          EXPECTED_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@${{ needs.deploy-infrastructure.outputs.backend-image-digest }}
           EXPECTED_SHA: ${{ needs.deploy-infrastructure.outputs.backend-commit-sha }}
           EXPECTED_SUFFIX: ${{ needs.deploy-infrastructure.outputs.backend-revision-suffix }}
         run: bash scripts/verify-containerapp-deployment.sh
@@ -309,7 +309,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Backend:** ${{ needs.deploy-infrastructure.outputs.backend-url }}" >> $GITHUB_STEP_SUMMARY
           echo "**Frontend:** https://${{ needs.deploy-infrastructure.outputs.static-web-app-url }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Image:** ${{ needs.deploy-infrastructure.outputs.backend-image }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Image digest:** ${{ needs.deploy-infrastructure.outputs.backend-image-digest }}" >> $GITHUB_STEP_SUMMARY
           echo "**Revision:** ${{ needs.deploy-infrastructure.outputs.backend-revision-suffix }}" >> $GITHUB_STEP_SUMMARY
           echo "**Commit:** ${{ needs.deploy-infrastructure.outputs.backend-commit-sha }}" >> $GITHUB_STEP_SUMMARY
 
