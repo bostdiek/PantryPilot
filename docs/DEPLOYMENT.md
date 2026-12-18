@@ -273,16 +273,26 @@ OPENAI_CHAT_REASONING_EFFORT=low
 ```
 
 Use an OpenAI API key with model access and billing enabled; keep it in the
-untracked environment file or a secret store, never in source control. The
-backend must be restarted after changing these settings. Direct chat sends
-development conversation history and context to OpenAI and incurs API charges.
-Reasoning effort accepts `none`, `low`, `medium`, `high`, or `xhigh`; choose a
-value supported by the model. The Responses API is used for chat only. Keep the
+untracked environment file or a secret store, never in source control. Restart
+alone does not pick up changes to `.env.dev`, because Docker Compose sets the
+environment only when it creates the container. After changing these settings,
+recreate the backend:
+
+```bash
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml \
+  up -d --force-recreate backend
+```
+
+Direct chat sends development conversation history and context to OpenAI and
+incurs API charges. Reasoning effort accepts `none`, `low`, `medium`, `high`, or
+`xhigh`; choose a value supported by the model. The Responses API is used for
+chat only. Keep the
 existing provider, model, and credentials configured for extraction, titles,
 recipe context, and embeddings; no migration or re-embedding is needed.
 
 For a backend started directly from `apps/backend`, pass
-`--env-file ../../.env.dev` to `uv run` so it reads the same file.
+`--env-file ../../.env.dev` to `uv run` so it reads the same file, and stop and
+start that process after changing it.
 
 For Azure dev deployments through GitHub Actions:
 
@@ -295,9 +305,11 @@ For Azure dev deployments through GitHub Actions:
    The workflow rejects an enabled override without a key before migrations.
 
 The override is disabled by default and production is unchanged. To roll back
-locally, remove `CHAT_PROVIDER_OVERRIDE` and restart the backend. For Azure dev,
+locally, remove `CHAT_PROVIDER_OVERRIDE` from `.env.dev` and recreate the backend
+container with the `--force-recreate` command above (a plain `docker compose
+restart` keeps the old value and continues sending chat to OpenAI). For Azure dev,
 clear the GitHub environment variable and redeploy. The selected provider applies
-to all turns after the backend restarts, including existing conversations whose
+to all turns after the backend is recreated, including existing conversations whose
 history is replayed to that provider. Disabling the override removes the
 Container App's secret reference; the Key Vault secret remains until explicitly
 rotated or deleted. Missing or rejected credentials and model access errors are
