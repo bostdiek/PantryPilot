@@ -19,11 +19,11 @@ does not inject #635's migration. Do not merge either PR to perform this test.
 
 > [!WARNING]
 > A main-based dev deployment replaces the session candidate's frontend and
-> may replace its backend with the current mutable `:dev` image. A main push can
-> also rebuild that image. Schedule a dev test window, freeze other dev builds,
-> deployments and manual domain edits, and record the current frontend commit,
-> backend image/digest and revision before starting. Do not assume that `:dev`
-> still contains #635.
+> can deploy a newly built backend image. Schedule a dev test window, freeze
+> other dev builds, deployments and manual domain edits, and record the current
+> frontend commit, backend image digest and revision before starting. The
+> deployment uses the triggering build's digest; do not assume the active
+> revision remains unchanged during the window.
 
 ## Current validation boundary
 
@@ -211,7 +211,9 @@ keys. From the repository root, with the confirmed subscription exported:
 set -euo pipefail
 : "${DB_ADMIN_PASSWORD:?Supply the existing dev secret securely}"
 : "${SECRET_KEY:?Supply the existing dev secret securely}"
-export DB_ADMIN_PASSWORD SECRET_KEY
+: "${BACKEND_IMAGE:?Supply the candidate ACR image pinned by digest}"
+: "${BACKEND_REVISION_SUFFIX:?Supply a unique SHA-derived revision suffix}"
+export DB_ADMIN_PASSWORD SECRET_KEY BACKEND_IMAGE BACKEND_REVISION_SUFFIX
 export DEV_CUSTOM_DOMAINS_ENABLED=true
 OUTPUT_FILE=$(mktemp)
 SNAPSHOT_FILE=$(mktemp)
@@ -243,7 +245,7 @@ retention without the live check.
 3. Obtain approval before publishing the temporary validation branch, building
    or deploying it. Dispatch **Build Container Images** on that branch with
    `environment=dev`. Record the resulting candidate commit and image digest.
-   Keep other dev builds frozen because the workflow updates mutable `:dev`.
+   Keep other dev builds frozen during the browser gate.
 4. Dispatch **Deploy to Dev** on the same combined branch. Confirm the deployed
    revision/image resolves to the recorded candidate digest, not a later main
    build. Confirm the bundle calls the custom API and no longer the generated
@@ -254,9 +256,10 @@ retention without the live check.
 
 If rollout fails, stop other deploys and retain DNS/certificates and DB state.
 Redeploy the recorded known-good application candidate with this hosting-aware
-workflow, using the current full binding snapshot. Do not use database downgrade,
-certificate deletion, or an old workflow as rollback. Recover lost bindings
-from the saved inventory only after explicit cloud-mutation approval.
+workflow, using the current full binding snapshot and the chosen SHA-tagged
+image. Do not use database downgrade, certificate deletion, or an old workflow
+as rollback. Recover lost bindings from the saved inventory only after explicit
+cloud-mutation approval.
 
 ## 5. Real-browser acceptance gate
 

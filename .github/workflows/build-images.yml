@@ -8,7 +8,13 @@ on:
     branches: [main, production]
     paths:
       - "apps/backend/**"
+      - "apps/frontend/**"
+      - "infra/**"
       - ".github/workflows/build-images.yml"
+      - ".github/workflows/deploy-dev.yml"
+      - ".github/workflows/deploy-prod.yml"
+      - "scripts/resolve-backend-image.sh"
+      - "scripts/verify-containerapp-deployment.sh"
   workflow_dispatch:
     inputs:
       environment:
@@ -38,9 +44,19 @@ jobs:
     steps:
       - name: Determine environment
         id: env
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            echo "environment=${{ inputs.environment }}" >> $GITHUB_OUTPUT
+            if [[ "$GITHUB_REF" == "refs/heads/production" && "$TARGET_ENVIRONMENT" != "prod" ]]; then
+              echo "::error::Production branch builds must target the prod environment."
+              exit 1
+            fi
+            if [[ "$GITHUB_REF" == "refs/heads/main" && "$TARGET_ENVIRONMENT" != "dev" ]]; then
+              echo "::error::Main branch builds must target the dev environment."
+              exit 1
+            fi
+            echo "environment=$TARGET_ENVIRONMENT" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.ref }}" == "refs/heads/production" ]]; then
             echo "environment=prod" >> $GITHUB_OUTPUT
           else
@@ -55,6 +71,7 @@ jobs:
     environment: ${{ needs.determine-environment.outputs.environment }}
     permissions:
       contents: read
+      actions: write
       id-token: write # Required for OIDC authentication
 
     steps:
@@ -83,12 +100,10 @@ jobs:
         with:
           images: ${{ steps.acr-login.outputs.registry }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=sha,prefix=
-            type=ref,event=branch
-            type=raw,value=${{ needs.determine-environment.outputs.environment }}
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=,format=long
 
       - name: Build and push backend image
+        id: push
         uses: docker/build-push-action@v7
         with:
           context: ./apps/backend
@@ -103,11 +118,33 @@ jobs:
           build-args: |
             BUILD_DATE=${{ github.event.head_commit.timestamp }}
             VCS_REF=${{ github.sha }}
+            BUILD_COMMIT_SHA=${{ github.sha }}
+            IMAGE_VERSION=${{ github.sha }}
+
+      - name: Save image digest for deployment
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The image build did not return a valid OCI digest."
+            exit 1
+          fi
+          printf '{"commit_sha":"%s","digest":"%s"}\n' \
+            "$GITHUB_SHA" "$IMAGE_DIGEST" > "$RUNNER_TEMP/backend-image.json"
+
+      - name: Upload image digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-image-${{ github.sha }}
+          path: ${{ runner.temp }}/backend-image.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Purge old ACR images
         run: |
           az acr run \
-            --cmd "acr purge --filter '${{ env.IMAGE_NAME }}:[0-9a-f]{40}' --ago 7d --untagged --keep 5" \
+            --cmd "acr purge --filter '${{ env.IMAGE_NAME }}:[0-9a-f]{40}' --ago 30d --untagged --keep 10" \
             --registry ${{ secrets.ACR_NAME }} \
             /dev/null || echo "⚠️ ACR purge failed (non-blocking)"
 
@@ -118,7 +155,5 @@ jobs:
           echo "**Environment:** ${{ needs.determine-environment.outputs.environment }}" >> $GITHUB_STEP_SUMMARY
           echo "**Registry:** ${{ steps.acr-login.outputs.registry }}" >> $GITHUB_STEP_SUMMARY
           echo "**Image:** ${{ env.IMAGE_NAME }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Tags:**" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "**Commit tag:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Digest:** ${{ steps.push.outputs.digest }}" >> $GITHUB_STEP_SUMMARY

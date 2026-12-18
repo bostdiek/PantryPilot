@@ -62,6 +62,26 @@ Frontend-only (optional, via npm):
 - Frontend image: Vite static build served behind Nginx
 - Reverse proxy: Nginx configuration in `nginx/`
 
+### Immutable backend releases
+
+The image workflow tags each backend build with its full source commit SHA and
+publishes the resulting OCI digest as a workflow artifact. Dev and production
+deployments consume that exact digest, pass it to Bicep, and use a revision
+suffix derived from the source SHA, deployment run number, and run attempt;
+neither Bicep nor the deployment workflow uses the mutable `dev` or `prod` tags.
+
+Deployment waits for the expected Container Apps revision to become healthy,
+routes 100% of ingress traffic to it, checks the active revision's image
+reference, and verifies that `/api/v1/version` reports the triggering commit
+SHA. A failed identity, readiness, or traffic check fails the deployment.
+Container Apps retains prior inactive revisions for activation, and the ACR
+purge keeps the 10 newest SHA-tagged images plus images younger than 30 days
+for rollback.
+
+Manual workflow dispatch selects the SHA corresponding to the selected branch
+and requires that the matching SHA-tagged image already exists in ACR. Run
+`Build Container Images` first if it does not.
+
 ## Environment Configuration
 
 - Set `CORS_ORIGINS` appropriately (e.g., dev `http://localhost:5173`)
@@ -113,8 +133,9 @@ or require database credentials. Do not edit or commit the generated files.
    resource group and parameter file. Preserve the environment's current suffixes,
    resource names and settings.
 2. Provide the required environment variables through your existing secure
-   deployment process. Do not substitute validation-only credentials in a real
-   deployment.
+   deployment process, including `BACKEND_IMAGE` as a full ACR digest reference
+   and `BACKEND_REVISION_SUFFIX` as a unique suffix containing the source SHA.
+   Do not substitute validation-only credentials in a real deployment.
 3. Run a what-if for development first:
 
    ```bash

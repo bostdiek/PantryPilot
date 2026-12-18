@@ -91,6 +91,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # =============================================================================
 FROM python:3.12-slim-bookworm AS production
 
+ARG BUILD_COMMIT_SHA=unknown
+ARG IMAGE_VERSION=unknown
+
 # Install only essential runtime dependencies
 RUN apt-get update && apt-get install -y \
     curl \
@@ -101,6 +104,8 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 # uv environment variables for production
 ENV UV_SYSTEM_PYTHON=1
+ENV BUILD_COMMIT_SHA=${BUILD_COMMIT_SHA}
+ENV IMAGE_VERSION=${IMAGE_VERSION}
 
 # Create non-root user
 RUN groupadd -r app && useradd -r -g app -d /app app
