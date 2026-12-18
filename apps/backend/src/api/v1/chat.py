@@ -475,6 +475,18 @@ def _get_user_friendly_error_message(
         and isinstance(exc, ModelHTTPError)
         and exc.status_code in provider_errors
     ):
+        body = exc.body if isinstance(exc.body, dict) else {}
+        error = body.get("error", body)
+        provider_message = error.get("message") if isinstance(error, dict) else None
+        logger.error(
+            "Direct OpenAI chat request failed: status=%s model=%s "
+            "error_type=%s error_code=%s message=%s",
+            exc.status_code,
+            exc.model_name,
+            exc.provider_error_type,
+            exc.provider_error_code,
+            str(provider_message)[:300] if provider_message else None,
+        )
         return provider_errors[exc.status_code]
     exc_str = str(exc).lower()
 

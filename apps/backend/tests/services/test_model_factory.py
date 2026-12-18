@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from unittest.mock import MagicMock, patch
 
 import httpx2
@@ -482,7 +483,9 @@ class TestDirectOpenAIChat:
         assert isinstance(final.result.output.blocks[2], MealProposalBlock)
 
     @pytest.mark.asyncio
-    async def test_openai_request_failure_does_not_fall_back(self) -> None:
+    async def test_openai_request_failure_does_not_fall_back(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         from api.v1.chat import _get_user_friendly_error_message
         from services.ai.model_factory import get_chat_model
 
@@ -505,9 +508,12 @@ class TestDirectOpenAIChat:
                 with pytest.raises(ModelHTTPError) as error:
                     await agent.run("Hello")
                 gemini.assert_not_called()
-        assert "API key" in _get_user_friendly_error_message(
-            error.value, provider="openai"
-        )
+        with caplog.at_level(logging.ERROR, logger="api.v1.chat"):
+            message = _get_user_friendly_error_message(error.value, provider="openai")
+        assert "API key" in message
+        assert "invalid key" not in message
+        assert "status=401" in caplog.text
+        assert "message=invalid key" in caplog.text
 
     def test_default_provider_keeps_existing_rate_limit_message(self) -> None:
         from api.v1.chat import _get_user_friendly_error_message
