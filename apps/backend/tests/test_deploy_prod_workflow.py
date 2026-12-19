@@ -127,10 +127,36 @@ def test_given_build_then_deploy_uses_its_digest_and_verifies_identity(
         "${{ github.event.workflow_run.run_attempt }}" in workflow_text
     )
     assert workflow[True]["workflow_dispatch"]["inputs"]["image_digest"]["required"]
+    assert workflow[True]["workflow_dispatch"]["inputs"]["source_commit"]["required"]
     assert "resolve-image" in workflow["jobs"]["run-migrations"]["needs"]
     assert "resolve-image" in workflow["jobs"]["deploy-infrastructure"]["needs"]
     assert "workflow_run.head_sha" in image_step["env"]["IMAGE_SHA"]
+    assert "inputs.source_commit" in image_step["env"]["IMAGE_SHA"]
     assert image_step["run"] == "bash scripts/resolve-backend-image.sh"
+    migration_checkout = next(
+        step
+        for step in workflow["jobs"]["run-migrations"]["steps"]
+        if step.get("name") in {"Checkout code", "Checkout selected release source"}
+    )
+    assert migration_checkout["with"]["ref"] == (
+        "${{ needs.resolve-image.outputs.commit-sha }}"
+    )
+    frontend = workflow["jobs"]["deploy-frontend"]
+    assert "resolve-image" in frontend["needs"]
+    source_checkout = next(
+        step
+        for step in frontend["steps"]
+        if step.get("name") == "Checkout selected release source"
+    )
+    assert (
+        source_checkout["with"]["ref"]
+        == "${{ needs.resolve-image.outputs.commit-sha }}"
+    )
+    assert source_checkout["with"]["path"] == "release-source"
+    automation_checkout = next(
+        step for step in preflight["steps"] if step.get("name") == "Checkout code"
+    )
+    assert "github.sha" in automation_checkout["with"]["ref"]
     assert (
         deploy_step["env"]["BACKEND_IMAGE"]
         == "${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@"
@@ -325,6 +351,13 @@ def test_given_backend_build_then_publish_full_sha_tag_and_digest_artifact() -> 
     assert "type=raw,value=prod" not in workflow_text
 
 
+def test_build_identity_does_not_invalidate_production_run_layers() -> None:
+    dockerfile = (WORKFLOW.parents[2] / "apps/backend/Dockerfile").read_text()
+    production = dockerfile.split("FROM python:3.12-slim-bookworm AS production", 1)[1]
+    assert production.index("ARG BUILD_COMMIT_SHA") > production.rindex("\nRUN ")
+    assert production.index("ARG IMAGE_VERSION") > production.rindex("\nRUN ")
+
+
 def test_given_bicep_deployment_then_require_digest_image_and_sha_revision_suffix() -> (
     None
 ):
@@ -360,8 +393,20 @@ def verifier_env(tmp_path: Path) -> dict[str, str]:
     az.write_text(
         "#!/usr/bin/env bash\n"
         'case "$1 $2 $3" in\n'
-        '  "containerapp show "*) echo "$APP_JSON" ;;\n'
+        '  "containerapp show "*)\n'
+        '    if [[ "${FAIL_APP:-}" == "always" ]]; then exit 1; fi\n'
+        '    if [[ "${FAIL_APP:-}" == "once" && ! -f "$TEST_DIR/app-failed" ]]; then\n'
+        '      touch "$TEST_DIR/app-failed"; exit 1; fi\n'
+        '    if [[ "${DELAY_READY:-}" == "yes" && '
+        '! -f "$TEST_DIR/ready-delayed" ]]; then\n'
+        '      touch "$TEST_DIR/ready-delayed"; '
+        'jq \'.properties.latestReadyRevisionName="older-revision"\' <<< "$APP_JSON"\n'
+        '    else echo "$APP_JSON"; fi ;;\n'
         '  "containerapp revision show")\n'
+        '    if [[ "${FAIL_REVISION:-}" == "always" ]]; then exit 1; fi\n'
+        '    if [[ "${FAIL_REVISION:-}" == "once" && '
+        '! -f "$TEST_DIR/revision-failed" ]]; then\n'
+        '      touch "$TEST_DIR/revision-failed"; exit 1; fi\n'
         '    if [[ -f "$TEST_DIR/warmed" ]]; then state=Running\n'
         '    else state="${REV_STATE:-Running}"; fi\n'
         '    jq -cn --arg state "$state" --arg image "${REV_IMAGE:-$EXPECTED_IMAGE}" '
@@ -379,7 +424,10 @@ def verifier_env(tmp_path: Path) -> dict[str, str]:
         'echo "$*" >> "$TEST_DIR/curl.log"\n'
         'case "${@: -1}" in\n'
         '  https://revision.example.test/*) touch "$TEST_DIR/warmed"; exit 0 ;;\n'
-        '  */api/v1/health) echo "$HEALTH_JSON" ;;\n'
+        "  */api/v1/health)\n"
+        '    if [[ "${DEGRADE_ONCE:-}" == "yes" && ! -f "$TEST_DIR/degraded" ]]; then\n'
+        '      touch "$TEST_DIR/degraded"; echo \'{"data":{"status":"degraded"}}\'\n'
+        '    else echo "$HEALTH_JSON"; fi ;;\n'
         '  */api/v1/version) jq -cn --arg sha "${VERSION_SHA:-$EXPECTED_SHA}" '
         "'{data:{commit_sha:$sha,image_version:$sha}}' ;;\n"
         "  *) exit 1 ;;\n"
@@ -398,7 +446,12 @@ def verifier_env(tmp_path: Path) -> dict[str, str]:
         "EXPECTED_SUFFIX": "sha-aaaaaaaaaaaa-123-1",
         "TEST_DIR": str(tmp_path),
         "APP_JSON": json.dumps(
-            {"properties": {"latestRevisionName": "backend--sha-aaaaaaaaaaaa-123-1"}}
+            {
+                "properties": {
+                    "latestRevisionName": "backend--sha-aaaaaaaaaaaa-123-1",
+                    "latestReadyRevisionName": "backend--sha-aaaaaaaaaaaa-123-1",
+                }
+            }
         ),
         "TRAFFIC_JSON": '[{"latestRevision":true,"weight":100}]',
         "HEALTH_JSON": '{"data":{"status":"healthy"}}',
@@ -425,7 +478,7 @@ def test_verifier_accepts_ready_or_warmed_revision(
     [
         (
             {"TRAFFIC_JSON": '[{"latestRevision":true,"weight":50}]'},
-            "does not receive 100%",
+            "100% traffic",
         ),
         (
             {"HEALTH_JSON": '{"data":{"status":"unhealthy"}}'},
@@ -435,14 +488,79 @@ def test_verifier_accepts_ready_or_warmed_revision(
     ],
 )
 def test_verifier_rejects_bad_traffic_health_or_version(
-    verifier_env: dict[str, str], overrides: dict[str, str], error: str
+    tmp_path: Path, verifier_env: dict[str, str], overrides: dict[str, str], error: str
 ) -> None:
     verifier_env.update(overrides)
+    script = tmp_path / "verify.sh"
+    script.write_text(VERIFY_SCRIPT.read_text().replace("SECONDS + 600", "SECONDS + 1"))
     result = subprocess.run(
-        ["bash", str(VERIFY_SCRIPT)], env=verifier_env, capture_output=True, text=True
+        ["bash", str(script)], env=verifier_env, capture_output=True, text=True
     )
     assert result.returncode != 0
     assert error in result.stdout
+
+
+@pytest.mark.parametrize("failing_command", ["FAIL_APP", "FAIL_REVISION"])
+def test_verifier_retries_transient_azure_errors(
+    verifier_env: dict[str, str], failing_command: str
+) -> None:
+    verifier_env[failing_command] = "once"
+    result = subprocess.run(
+        ["bash", str(VERIFY_SCRIPT)], env=verifier_env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "lookup failed; retrying" in result.stdout
+
+
+@pytest.mark.parametrize("failing_command", ["FAIL_APP", "FAIL_REVISION"])
+def test_verifier_times_out_after_persistent_azure_errors(
+    tmp_path: Path, verifier_env: dict[str, str], failing_command: str
+) -> None:
+    verifier_env[failing_command] = "always"
+    script = tmp_path / "verify.sh"
+    script.write_text(VERIFY_SCRIPT.read_text().replace("SECONDS + 600", "SECONDS + 1"))
+    result = subprocess.run(
+        ["bash", str(script)], env=verifier_env, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "lookup failed; retrying" in result.stdout
+    assert "100% traffic" in result.stdout
+
+
+def test_verifier_waits_for_expected_latest_ready_revision(
+    verifier_env: dict[str, str],
+) -> None:
+    verifier_env["DELAY_READY"] = "yes"
+    result = subprocess.run(
+        ["bash", str(VERIFY_SCRIPT)], env=verifier_env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "not yet receiving all traffic; retrying" in result.stdout
+
+
+def test_verifier_rejects_latest_traffic_pointing_to_previous_revision(
+    tmp_path: Path, verifier_env: dict[str, str]
+) -> None:
+    app = json.loads(verifier_env["APP_JSON"])
+    app["properties"]["latestReadyRevisionName"] = "previous-revision"
+    verifier_env["APP_JSON"] = json.dumps(app)
+    script = tmp_path / "verify.sh"
+    script.write_text(VERIFY_SCRIPT.read_text().replace("SECONDS + 600", "SECONDS + 1"))
+    result = subprocess.run(
+        ["bash", str(script)], env=verifier_env, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "100% traffic" in result.stdout
+    assert "api/v1/version" not in (tmp_path / "curl.log").read_text()
+
+
+def test_verifier_retries_degraded_health(verifier_env: dict[str, str]) -> None:
+    verifier_env["DEGRADE_ONCE"] = "yes"
+    result = subprocess.run(
+        ["bash", str(VERIFY_SCRIPT)], env=verifier_env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "health check is not healthy yet; retrying" in result.stdout
 
 
 def test_verifier_times_out_for_wrong_image(

@@ -20,17 +20,25 @@ revision=""
 revision_json=""
 ready=false
 while (( SECONDS < deadline )); do
-  app_json=$(az containerapp show \
+  if ! app_json=$(az containerapp show \
     --name "$CONTAINER_APP_NAME" \
     --resource-group "$AZURE_RESOURCE_GROUP" \
-    -o json)
+    -o json); then
+    echo "Container App lookup failed; retrying."
+    sleep 10
+    continue
+  fi
   revision=$(jq -r '.properties.latestRevisionName // empty' <<< "$app_json")
   if [[ "$revision" == *-"$EXPECTED_SUFFIX" ]]; then
-    revision_json=$(az containerapp revision show \
+    if ! revision_json=$(az containerapp revision show \
       --name "$CONTAINER_APP_NAME" \
       --resource-group "$AZURE_RESOURCE_GROUP" \
       --revision "$revision" \
-      -o json)
+      -o json); then
+      echo "Revision lookup failed; retrying."
+      sleep 10
+      continue
+    fi
     if jq -e --arg image "$EXPECTED_IMAGE" '
       .properties.provisioningState == "Provisioned"
       and (.properties.runningState == "Running" or .properties.runningState == "RunningAtMaxScale")
@@ -38,8 +46,21 @@ while (( SECONDS < deadline )); do
       and any(.properties.template.containers[]?;
         .name == "pantrypilot-backend" and .image == $image)
     ' <<< "$revision_json" >/dev/null; then
-      ready=true
-      break
+      latest_ready=$(jq -r '.properties.latestReadyRevisionName // empty' <<< "$app_json")
+      if [[ "$latest_ready" == "$revision" ]] &&
+        traffic=$(az containerapp ingress traffic show \
+          --name "$CONTAINER_APP_NAME" \
+          --resource-group "$AZURE_RESOURCE_GROUP" \
+          -o json) &&
+        jq -e --arg revision "$revision" --arg latest_ready "$latest_ready" '
+          any(.[]; .weight == 100 and
+            (.revisionName == $revision or
+              (.latestRevision == true and $latest_ready == $revision)))
+        ' <<< "$traffic" >/dev/null; then
+        ready=true
+        break
+      fi
+      echo "Expected revision is not yet receiving all traffic; retrying."
     fi
     revision_fqdn=$(jq -r '.properties.fqdn // empty' <<< "$revision_json")
     if [[ -n "$revision_fqdn" ]]; then
@@ -55,25 +76,22 @@ while (( SECONDS < deadline )); do
 done
 
 if [[ "$ready" != true ]]; then
-  echo "::error::The expected Container App revision did not become healthy with the build digest."
+  echo "::error::The expected Container App revision did not become healthy with the build digest and 100% traffic."
   exit 1
 fi
 
-traffic=$(az containerapp ingress traffic show \
-  --name "$CONTAINER_APP_NAME" \
-  --resource-group "$AZURE_RESOURCE_GROUP" \
-  -o json)
-if ! jq -e --arg revision "$revision" '
-  any(.[]; .weight == 100 and
-    (.revisionName == $revision or .latestRevision == true))
-' <<< "$traffic" >/dev/null; then
-  echo "::error::The latest Container App revision does not receive 100% of ingress traffic."
-  exit 1
-fi
-
-health=$(curl --fail --silent --show-error --retry 5 --retry-delay 5 \
-  --connect-timeout 10 --max-time 30 "$BACKEND_URL/api/v1/health")
-if [[ "$(jq -r '.data.status // empty' <<< "$health")" != "healthy" ]]; then
+healthy=false
+for attempt in {1..12}; do
+  if health=$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+    "$BACKEND_URL/api/v1/health") &&
+    [[ "$(jq -r '.data.status // empty' <<< "$health")" == "healthy" ]]; then
+    healthy=true
+    break
+  fi
+  echo "Backend health check is not healthy yet; retrying."
+  sleep 5
+done
+if [[ "$healthy" != true ]]; then
   echo "::error::The deployed backend health check is not healthy."
   exit 1
 fi
