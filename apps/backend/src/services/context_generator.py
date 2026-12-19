@@ -223,9 +223,9 @@ class RecipeContextGenerator:
         response = await client.aio.models.generate_content(
             model=self._settings.TEXT_MODEL,
             contents=prompt,
+            # Keep thinking settings omitted so each Gemini model uses its own default.
             config=types.GenerateContentConfig(
                 max_output_tokens=CONTEXT_MAX_TOKENS,
-                temperature=0.3,
             ),
         )
         if response.text:

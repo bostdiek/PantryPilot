@@ -187,6 +187,34 @@ class TestGenerateContext:
     """Tests for generate_context async method."""
 
     @pytest.mark.asyncio
+    async def test_gemini_request_omits_custom_generation_settings(self) -> None:
+        """Test Gemini uses the model's thinking defaults and no sampling overrides."""
+        from services.context_generator import (
+            CONTEXT_MAX_TOKENS,
+            RecipeContextGenerator,
+        )
+
+        mock_response = MagicMock()
+        mock_response.text = "A quick weeknight dinner."
+
+        mock_client = MagicMock()
+        mock_client.aio = MagicMock()
+        mock_client.aio.models = MagicMock()
+        mock_client.aio.models.generate_content = AsyncMock(return_value=mock_response)
+
+        with patch("google.genai.Client", return_value=mock_client):
+            generator = RecipeContextGenerator(api_key="test-key")
+            result = await generator.generate_context(  # type: ignore[arg-type]
+                MockRecipe(name="Test Recipe")
+            )
+
+        assert result == "A quick weeknight dinner."
+        config = mock_client.aio.models.generate_content.call_args.kwargs["config"]
+        assert config.model_dump(exclude_unset=True) == {
+            "max_output_tokens": CONTEXT_MAX_TOKENS
+        }
+
+    @pytest.mark.asyncio
     async def test_generate_context_success(self) -> None:
         """Test successful context generation from LLM."""
         from services.context_generator import RecipeContextGenerator
