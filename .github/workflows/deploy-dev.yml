@@ -81,6 +81,7 @@ jobs:
         env:
           CHAT_PROVIDER_OVERRIDE: ${{ vars.CHAT_PROVIDER_OVERRIDE }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_CHAT_REASONING_EFFORT: ${{ vars.OPENAI_CHAT_REASONING_EFFORT || 'low' }}
         run: bash scripts/validate-chat-provider.sh
 
       - name: Set up Node.js

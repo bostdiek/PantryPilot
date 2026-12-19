@@ -302,7 +302,9 @@ For Azure dev deployments through GitHub Actions:
    default to `gpt-6-luna` and `low`.
 3. Run **Deploy to Dev** or deploy from `main`. The workflow writes the secret
    to Key Vault and configures the backend's managed-identity secret reference.
-   The workflow rejects an enabled override without a key before migrations.
+   The workflow rejects an enabled override without a key, or with an invalid
+   reasoning effort, before migrations. While the override is disabled, an
+   invalid `OPENAI_CHAT_REASONING_EFFORT` can't block deployment.
 
 The override is disabled by default and production is unchanged. To roll back
 locally, remove `CHAT_PROVIDER_OVERRIDE` from `.env.dev` and recreate the backend

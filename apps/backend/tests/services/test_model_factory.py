@@ -521,7 +521,21 @@ class TestDirectOpenAIChat:
         assert "API key" in message
         assert "invalid key" not in message
         assert "status=401" in caplog.text
-        assert "message=invalid key" in caplog.text
+        assert "invalid key" not in caplog.text
+
+    def test_openai_server_error_is_logged_with_provider_message(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from api.v1.chat import _get_user_friendly_error_message
+
+        exc = ModelHTTPError(
+            500, "gpt-6-luna", {"message": "upstream failure", "type": "server_error"}
+        )
+        with caplog.at_level(logging.ERROR, logger="api.v1.chat"):
+            _get_user_friendly_error_message(exc, provider="openai")
+
+        assert "status=500" in caplog.text
+        assert "message=upstream failure" in caplog.text
 
     def test_default_provider_keeps_existing_rate_limit_message(self) -> None:
         from api.v1.chat import _get_user_friendly_error_message

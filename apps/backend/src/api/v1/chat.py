@@ -433,6 +433,26 @@ def _resolve_current_datetime(
     return parsed_utc
 
 
+def _log_openai_http_error(exc: ModelHTTPError) -> None:
+    """Log safe diagnostics for a direct OpenAI HTTP error."""
+    provider_message = None
+    # Authentication errors can echo part of the rejected API key.
+    if exc.status_code not in (401, 403):
+        body = exc.body if isinstance(exc.body, dict) else {}
+        error = body.get("error", body)
+        if isinstance(error, dict) and error.get("message"):
+            provider_message = str(error["message"])[:300]
+    logger.error(
+        "Direct OpenAI chat request failed: status=%s model=%s "
+        "error_type=%s error_code=%s message=%s",
+        exc.status_code,
+        exc.model_name,
+        exc.provider_error_type,
+        exc.provider_error_code,
+        provider_message,
+    )
+
+
 def _get_user_friendly_error_message(
     exc: Exception,
     provider: str | None = None,
@@ -470,24 +490,10 @@ def _get_user_friendly_error_message(
             "or check provider billing and limits."
         ),
     }
-    if (
-        provider == "openai"
-        and isinstance(exc, ModelHTTPError)
-        and exc.status_code in provider_errors
-    ):
-        body = exc.body if isinstance(exc.body, dict) else {}
-        error = body.get("error", body)
-        provider_message = error.get("message") if isinstance(error, dict) else None
-        logger.error(
-            "Direct OpenAI chat request failed: status=%s model=%s "
-            "error_type=%s error_code=%s message=%s",
-            exc.status_code,
-            exc.model_name,
-            exc.provider_error_type,
-            exc.provider_error_code,
-            str(provider_message)[:300] if provider_message else None,
-        )
-        return provider_errors[exc.status_code]
+    if provider == "openai" and isinstance(exc, ModelHTTPError):
+        _log_openai_http_error(exc)
+        if exc.status_code in provider_errors:
+            return provider_errors[exc.status_code]
     exc_str = str(exc).lower()
 
     # Gemini API overload / service unavailable

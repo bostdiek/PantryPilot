@@ -326,18 +326,22 @@ test("dev deployment validates direct chat configuration before migrations", () 
   );
 
   const script = new URL("scripts/validate-chat-provider.sh", root);
-  for (const [override, key, expectedStatus] of [
-    ["", "", 0],
-    ["openai", "test-key", 0],
-    ["openai", "", 1],
-    ["openai", "  ", 1],
-    ["other", "test-key", 1],
+  for (const [override, key, effort, expectedStatus] of [
+    ["", "", "low", 0],
+    ["", "", "invalid", 0],
+    ["openai", "test-key", "low", 0],
+    ["openai", "test-key", "xhigh", 0],
+    ["openai", "test-key", "invalid", 1],
+    ["openai", "", "low", 1],
+    ["openai", "  ", "low", 1],
+    ["other", "test-key", "low", 1],
   ]) {
     const result = spawnSync("bash", [script.pathname], {
       env: {
         ...process.env,
         CHAT_PROVIDER_OVERRIDE: override,
         OPENAI_API_KEY: key,
+        OPENAI_CHAT_REASONING_EFFORT: effort,
       },
       encoding: "utf8",
     });
