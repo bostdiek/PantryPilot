@@ -200,9 +200,7 @@ class TestGenerateContext:
         mock_client = MagicMock()
         mock_client.aio = MagicMock()
         mock_client.aio.models = MagicMock()
-        mock_client.aio.models.generate_content = AsyncMock(
-            return_value=mock_response
-        )
+        mock_client.aio.models.generate_content = AsyncMock(return_value=mock_response)
 
         with patch("google.genai.Client", return_value=mock_client):
             generator = RecipeContextGenerator(api_key="test-key")
