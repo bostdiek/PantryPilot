@@ -4,13 +4,16 @@
 name: Deploy to Dev
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "infra/**"
-      - "apps/frontend/**"
-      - ".github/workflows/deploy-dev.yml"
   workflow_dispatch:
+    inputs:
+      source_commit:
+        description: "Full source commit SHA for the selected image"
+        required: true
+        type: string
+      image_digest:
+        description: "Exact backend image digest for the selected commit"
+        required: true
+        type: string
   workflow_run:
     workflows: ["Build Container Images"]
     types: [completed]
@@ -24,44 +27,58 @@ env:
   AZURE_RESOURCE_GROUP: rg-pantrypilot-dev
 
 jobs:
-  determine-deploy-trigger:
-    name: Determine Deploy Trigger
+  resolve-image:
+    name: Validate Backend Image
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    environment: dev
     permissions:
+      actions: read
       contents: read
+      id-token: write
     outputs:
-      should-deploy-on-push: ${{ steps.decision.outputs.shouldDeployOnPush }}
-
+      digest: ${{ steps.backend-image.outputs.digest }}
+      commit-sha: ${{ steps.backend-image.outputs.commit-sha }}
+      revision-suffix: ${{ steps.backend-image.outputs.revision-suffix }}
     steps:
       - name: Checkout code
-        if: ${{ github.event_name == 'push' }}
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-
-      - name: Decide whether push should deploy
-        id: decision
-        run: |
-          SHOULD_DEPLOY_ON_PUSH=true
-
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            CHANGED_FILES=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}")
-
-            if grep -Eq '^(apps/backend/|\.github/workflows/build-images\.yml$)' <<< "$CHANGED_FILES"; then
-              SHOULD_DEPLOY_ON_PUSH=false
-            fi
-          fi
-
-          echo "shouldDeployOnPush=$SHOULD_DEPLOY_ON_PUSH" >> "$GITHUB_OUTPUT"
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      - name: Download image digest from build
+        if: ${{ github.event_name == 'workflow_run' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-image-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.run_attempt }}
+          path: ${{ runner.temp }}/backend-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Log in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Select immutable backend image
+        id: backend-image
+        env:
+          ACR_NAME: ${{ secrets.ACR_NAME }}
+          ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }}
+          EVENT_NAME: ${{ github.event_name }}
+          IMAGE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.source_commit }}
+          BUILD_RUN_ID: ${{ github.event.workflow_run.id }}
+          BUILD_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          MANUAL_IMAGE_DIGEST: ${{ inputs.image_digest }}
+        run: bash scripts/resolve-backend-image.sh
 
   inspect-dev-hosting:
     name: Inspect Existing Dev Hosting
     runs-on: ubuntu-latest
-    needs: determine-deploy-trigger
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
-      (github.event_name == 'push' && needs.determine-deploy-trigger.outputs.should-deploy-on-push == 'true')
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     environment: dev
     permissions:
       contents: read
@@ -76,6 +93,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -99,7 +118,7 @@ jobs:
   deploy-infrastructure:
     name: Deploy Infrastructure
     runs-on: ubuntu-latest
-    needs: [inspect-dev-hosting, run-migrations]
+    needs: [inspect-dev-hosting, resolve-image, run-migrations]
     environment: dev
     permissions:
       contents: read
@@ -115,6 +134,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Log in to Azure
         uses: azure/login@v3
@@ -162,6 +183,8 @@ jobs:
           parameters-file: ./infra/parameters/main.dev.bicepparam
         env:
           AZURE_LOCATION: "Central US"
+          BACKEND_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@${{ needs.resolve-image.outputs.digest }}
+          BACKEND_REVISION_SUFFIX: ${{ needs.resolve-image.outputs.revision-suffix }}
           AZURE_UNIQUE_SUFFIX: ${{ needs.inspect-dev-hosting.outputs.suffix }}
           DEV_BACKEND_CUSTOM_DOMAINS: ${{ steps.hosting.outputs.backend-domains }}
           DEV_CUSTOM_DOMAINS_ENABLED: ${{ needs.inspect-dev-hosting.outputs.enabled }}
@@ -189,15 +212,23 @@ jobs:
   run-migrations:
     name: Run Database Migrations
     runs-on: ubuntu-latest
-    needs: inspect-dev-hosting
+    needs: [inspect-dev-hosting, resolve-image]
     environment: dev
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - name: Checkout code
+      - name: Checkout deployment automation
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Checkout selected release source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve-image.outputs.commit-sha }}
+          path: release-source
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v7
@@ -205,7 +236,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        working-directory: apps/backend
+        working-directory: release-source/apps/backend
         run: uv sync --frozen
 
       - name: Log in to Azure
@@ -233,10 +264,10 @@ jobs:
           echo "DATABASE_URL=$DB_CONNECTION" >> $GITHUB_ENV
 
       - name: Verify database state against the selected migration graph
-        working-directory: apps/backend
+        working-directory: release-source/apps/backend
         env:
           DATABASE_URL: ${{ env.DATABASE_URL }}
-          PYTHONPATH: src
+          PYTHONPATH: ${{ github.workspace }}/apps/backend/src
         run: |
           uv run python - <<'PY'
           import asyncio
@@ -266,7 +297,7 @@ jobs:
           PY
 
       - name: Run Alembic migrations
-        working-directory: apps/backend
+        working-directory: release-source/apps/backend
         run: |
           uv run alembic -c src/alembic.ini upgrade head
         env:
@@ -279,7 +310,7 @@ jobs:
   update-container-app:
     name: Update Container App
     runs-on: ubuntu-latest
-    needs: [deploy-infrastructure, run-migrations]
+    needs: [resolve-image, deploy-infrastructure, run-migrations]
     environment: dev
     permissions:
       contents: read
@@ -293,24 +324,20 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Update Container App with latest image
-        run: |
-          az containerapp update \
-            --name pantrypilot-backend-dev \
-            --resource-group ${{ env.AZURE_RESOURCE_GROUP }} \
-            --image ${{ needs.deploy-infrastructure.outputs.acr-login-server }}/pantrypilot-backend:dev
+      - name: Checkout deployment verification script
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Verify deployment health
-        run: |
-          sleep 30
-          BACKEND_URL="${{ needs.deploy-infrastructure.outputs.backend-url }}"
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${BACKEND_URL}/api/v1/health" || echo "000")
-          if [[ "$HTTP_STATUS" == "200" ]]; then
-            echo "✅ Health check passed (HTTP $HTTP_STATUS)"
-          else
-            echo "::error::Health check returned HTTP $HTTP_STATUS"
-            exit 1
-          fi
+      - name: Verify new revision, digest, traffic, and build identity
+        env:
+          AZURE_RESOURCE_GROUP: ${{ env.AZURE_RESOURCE_GROUP }}
+          CONTAINER_APP_NAME: pantrypilot-backend-dev
+          BACKEND_URL: ${{ needs.deploy-infrastructure.outputs.backend-url }}
+          EXPECTED_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/pantrypilot-backend@${{ needs.resolve-image.outputs.digest }}
+          EXPECTED_SHA: ${{ needs.resolve-image.outputs.commit-sha }}
+          EXPECTED_SUFFIX: ${{ needs.resolve-image.outputs.revision-suffix }}
+        run: bash scripts/verify-containerapp-deployment.sh
 
       - name: Output deployment summary
         run: |
@@ -318,11 +345,14 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Backend:** ${{ needs.deploy-infrastructure.outputs.backend-url }}" >> $GITHUB_STEP_SUMMARY
           echo "**Frontend:** https://${{ needs.deploy-infrastructure.outputs.static-web-app-url }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Image digest:** ${{ needs.resolve-image.outputs.digest }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Revision:** ${{ needs.resolve-image.outputs.revision-suffix }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ needs.resolve-image.outputs.commit-sha }}" >> $GITHUB_STEP_SUMMARY
 
   deploy-frontend:
     name: Deploy Frontend to SWA
     runs-on: ubuntu-latest
-    needs: [inspect-dev-hosting, deploy-infrastructure, update-container-app]
+    needs: [inspect-dev-hosting, resolve-image, deploy-infrastructure, update-container-app]
     environment: dev
     permissions:
       contents: read
@@ -331,23 +361,31 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Checkout selected release source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve-image.outputs.commit-sha }}
+          path: release-source
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24.15.0"
           cache: "npm"
-          cache-dependency-path: apps/frontend/package-lock.json
+          cache-dependency-path: release-source/apps/frontend/package-lock.json
 
       - name: Set up npm
         run: npm install --global npm@11.6.2
 
       - name: Install dependencies
-        working-directory: apps/frontend
+        working-directory: release-source/apps/frontend
         run: npm ci
 
       - name: Build frontend
-        working-directory: apps/frontend
+        working-directory: release-source/apps/frontend
         run: npm run build
         env:
           VITE_API_URL: ${{ needs.inspect-dev-hosting.outputs.api-origin }}
@@ -376,7 +414,7 @@ jobs:
           azure_static_web_apps_api_token: ${{ steps.swa-token.outputs.token }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: "upload"
-          app_location: "apps/frontend/dist"
+          app_location: "release-source/apps/frontend/dist"
           skip_app_build: true
           skip_api_build: true
 

@@ -62,6 +62,85 @@ Frontend-only (optional, via npm):
 - Frontend image: Vite static build served behind Nginx
 - Reverse proxy: Nginx configuration in `nginx/`
 
+### Immutable backend releases
+
+The image workflow tags each backend build with its full source commit SHA and
+publishes the resulting OCI digest as a workflow artifact. Dev and production
+deployments consume that exact digest, pass it to Bicep, and use a revision
+suffix derived from the source SHA, deployment run number, and run attempt;
+neither Bicep nor the deployment workflow uses the mutable `dev` or `prod` tags.
+
+Deployment waits for the expected Container Apps revision to become healthy,
+routes 100% of ingress traffic to it, checks the active revision's image
+reference, and verifies that `/api/v1/version` reports the triggering commit
+SHA. A failed identity, readiness, or traffic check fails the deployment.
+Container Apps retains prior inactive revisions for activation. Automatic ACR
+purge is disabled because age-based cleanup can delete images still referenced
+by revisions. Images accumulate until a reference-aware retention policy is in
+place; verify revision references before any manual cleanup.
+
+Manual workflow dispatch requires the exact `sha256:...` image digest from the
+target environment's build and its full source commit SHA. Run the deployment
+workflow from the current deployment-automation branch, not the historical
+source ref. The workflow checks the image's source commit label, uses that
+commit's migrations and frontend, and uses the selected workflow branch's
+deployment scripts and infrastructure. SHA tags are for traceability and may
+move on a rebuild.
+
+An older migration tree cannot deploy against a database revision it does not
+recognize. Do not use manual deployment as a rollback around that check; use
+the assessed retained-revision procedure below instead.
+
+### First environment: registry before image
+
+The normal workflows require an existing database, Key Vault and Container App;
+they are not a first-environment bootstrap. Before deploying the full Bicep
+template, create the resource group and the registry using the same environment,
+location and suffix that the full deployment will use. For example, after
+selecting the correct subscription and substituting the approved values:
+
+```bash
+az group create --name "$RESOURCE_GROUP" --location "$AZURE_LOCATION"
+ACR_NAME="pantrypilotacr${ENVIRONMENT}${AZURE_UNIQUE_SUFFIX}"
+az deployment group create --resource-group "$RESOURCE_GROUP" \
+  --template-file infra/modules/acr.bicep \
+  --parameters name="$ACR_NAME" location="$AZURE_LOCATION" sku=Basic
+az acr show --name "$ACR_NAME" --query loginServer -o tsv
+```
+
+Configure the environment's `ACR_NAME`, `ACR_LOGIN_SERVER` and Azure OIDC
+credentials and grant the build identity registry push access. Run **Build
+Container Images** for that environment and record the commit and digest. A
+successful build on `main` or `production` can automatically start its
+deployment workflow, so use an approved window and make sure existing
+environments are protected before triggering it.
+
+Supply that digest to the full Bicep deployment, then bootstrap the database,
+Key Vault connection secret, Container App and required domain bindings before
+using the normal deployment workflow. See the first-environment and hosting
+prerequisites in [authentication sessions](authentication-sessions.md) and
+[dev custom domains](dev-custom-domains.md). Never substitute a mutable tag.
+
+### Roll back without changing the database
+
+First assess the retained backend revision and matching frontend against the
+current database schema, secrets, configuration and domain bindings; take and
+verify an appropriate backup. Do not downgrade or stamp Alembic merely to
+publish older code. If compatible, copy the retained revision to a new revision
+in an approved window, without invoking the deployment workflow or migrations:
+
+```bash
+az containerapp revision copy --resource-group "$RESOURCE_GROUP" \
+  --name "$CONTAINER_APP_NAME" --from-revision "$KNOWN_GOOD_REVISION" \
+  --revision-suffix "$UNIQUE_ROLLBACK_SUFFIX"
+```
+
+Confirm the copied revision's digest, provisioning and health, actual ingress
+traffic, API version, and matching frontend. Check existing configuration and
+secret references before copying; a revision can contain older settings. This
+procedure has not been validated against a live Single-mode rollout. Stop if
+the required image is unavailable or compatibility cannot be established.
+
 ## Environment Configuration
 
 - Set `CORS_ORIGINS` appropriately (e.g., dev `http://localhost:5173`)
@@ -113,8 +192,9 @@ or require database credentials. Do not edit or commit the generated files.
    resource group and parameter file. Preserve the environment's current suffixes,
    resource names and settings.
 2. Provide the required environment variables through your existing secure
-   deployment process. Do not substitute validation-only credentials in a real
-   deployment.
+   deployment process, including `BACKEND_IMAGE` as a full ACR digest reference
+   and `BACKEND_REVISION_SUFFIX` as a unique suffix containing the source SHA.
+   Do not substitute validation-only credentials in a real deployment.
 3. Run a what-if for development first:
 
    ```bash

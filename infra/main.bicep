@@ -1,3 +1,6 @@
+metadata name = 'PantryPilot Infrastructure'
+metadata description = 'Deploys PantryPilot infrastructure and its explicitly selected immutable backend image.'
+
 targetScope = 'resourceGroup'
 
 @description('Environment name (dev or prod)')
@@ -37,8 +40,14 @@ param upstashRedisRestUrl string = ''
 @secure()
 param upstashRedisRestToken string = ''
 
-@description('Use Microsoft quickstart placeholder image for initial deployment (before CI/CD pushes real image)')
-param useQuickstartImage bool = false
+@description('Immutable backend container image reference pinned to an OCI digest.')
+@minLength(1)
+param backendImage string
+
+@description('Unique SHA-derived suffix for the backend Container App revision.')
+@minLength(1)
+@maxLength(64)
+param backendRevisionSuffix string
 
 @description('Brave Search API key for web search integration (optional)')
 @secure()
@@ -211,11 +220,6 @@ var useAzureOpenAI = useAzureOpenAIForLLM || (!empty(azureOpenAIEndpoint) && !em
 var resolvedAzureOpenAIEndpoint = deployAzureOpenAI ? azureOpenAI!.outputs.endpoint : azureOpenAIEndpoint
 
 // Container Apps Environment and Backend App
-// Use quickstart placeholder for initial deployment, or the environment-specific ACR tag after CI/CD builds
-var backendImageTag = environmentName
-var containerImage = useQuickstartImage
-  ? 'mcr.microsoft.com/k8se/quickstart:latest'
-  : '${acr.outputs.loginServer}/pantrypilot-backend:${backendImageTag}'
 
 // Reference existing ACR to get admin credentials (only needed when using ACR image)
 resource acrResource 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
@@ -329,7 +333,8 @@ module containerApps 'modules/containerapps.bicep' = {
     customDomains: backendCustomDomains
     isSecureDevHosting: environmentName == 'dev' && isDevCustomHostingEnabled
     location: location
-    containerImage: containerImage
+    containerImage: backendImage
+    revisionSuffix: backendRevisionSuffix
     minReplicas: currentSettings.containerMinReplicas
     maxReplicas: currentSettings.containerMaxReplicas
     containerCpu: currentSettings.containerCpu
@@ -337,9 +342,9 @@ module containerApps 'modules/containerapps.bicep' = {
     keyVaultUri: keyVault.outputs.vaultUri
     upstashRedisRestUrl: upstashRedisRestUrl
     upstashRedisRestToken: upstashRedisRestToken
-    registryServer: useQuickstartImage ? '' : acr.outputs.loginServer
-    registryUsername: useQuickstartImage ? '' : acrResource.listCredentials().username
-    registryPassword: useQuickstartImage ? '' : acrResource.listCredentials().passwords[0].value
+    registryServer: acr.outputs.loginServer
+    registryUsername: acrResource.listCredentials().username
+    registryPassword: acrResource.listCredentials().passwords[0].value
     corsOrigins: corsOrigins
     emailSenderAddress: emailSenderAddress
     frontendUrl: frontendUrl
