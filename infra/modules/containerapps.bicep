@@ -71,6 +71,9 @@ param geminiApiKey string = ''
 @description('Enable direct OpenAI for chat only.')
 param isDirectOpenAIChatEnabled bool
 
+@description('Whether a direct OpenAI API key is supplied. Keeps the secret reference during rollback.')
+param hasDirectOpenAIApiKey bool = false
+
 @description('Direct OpenAI chat model.')
 param openAIChatModel string
 
@@ -231,7 +234,9 @@ resource backendApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
                   identity: 'system'
                 }
               ],
-          isDirectOpenAIChatEnabled
+          // Keep the secret while a key is supplied, even when chat is disabled: Container Apps
+          // cannot delete a secret still referenced by the active revision.
+          isDirectOpenAIChatEnabled || hasDirectOpenAIApiKey
             ? [
                 {
                   name: 'openai-api-key'

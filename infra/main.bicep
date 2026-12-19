@@ -177,7 +177,8 @@ module keyVault 'modules/keyvault.bicep' = {
       upstashRedisRestToken: upstashRedisRestToken
       braveSearchApiKey: braveSearchApiKey
       geminiApiKey: geminiApiKey
-      openAIApiKey: isDirectOpenAIChatEnabled ? (openAIApiKey ?? '') : ''
+      // Stored whenever provided so disabling chat never removes a secret in use.
+      openAIApiKey: openAIApiKey ?? ''
       // Use API key from created Azure OpenAI resource if deployed, otherwise use provided key
       azureOpenAIApiKey: resolvedAzureOpenAIApiKey
     }
@@ -360,6 +361,7 @@ module containerApps 'modules/containerapps.bicep' = {
     braveSearchApiKey: braveSearchApiKey
     geminiApiKey: geminiApiKey
     isDirectOpenAIChatEnabled: isDirectOpenAIChatEnabled
+    hasDirectOpenAIApiKey: !empty(openAIApiKey ?? '')
     openAIChatModel: openAIChatModel
     openAIChatReasoningEffort: openAIChatReasoningEffort
     // Azure OpenAI configuration (when deployed)

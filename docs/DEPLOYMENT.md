@@ -310,9 +310,13 @@ container with the `--force-recreate` command above (a plain `docker compose
 restart` keeps the old value and continues sending chat to OpenAI). For Azure dev,
 clear the GitHub environment variable and redeploy. The selected provider applies
 to all turns after the backend is recreated, including existing conversations whose
-history is replayed to that provider. Disabling the override removes the
-Container App's secret reference; the Key Vault secret remains until explicitly
-rotated or deleted. Missing or rejected credentials and model access errors are
+history is replayed to that provider. Disabling the override removes only the
+`OPENAI_*` environment settings; while the `OPENAI_API_KEY` GitHub secret remains,
+the Container App secret and Key Vault secret are kept, because Container Apps
+cannot delete a secret that the active revision still references. To remove the
+key entirely, delete the GitHub secret after the rollback deployment has finished
+and redeploy again; the Key Vault secret remains until explicitly rotated or
+deleted. Missing or rejected credentials and model access errors are
 reported rather than falling back.
 
 Development Docker builds can use local package registries without changing CI
