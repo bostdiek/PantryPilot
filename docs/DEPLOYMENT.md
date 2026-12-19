@@ -323,6 +323,8 @@ Development Docker builds can use local package registries without changing CI
 or production defaults. Set `UV_DEFAULT_INDEX` and `NPM_CONFIG_REGISTRY` in the
 root `.env.dev` to the appropriate proxy URLs. The backend explicitly syncs using
 a temporary proxy lock inside the container, leaving the repository lockfile
-unchanged. Container-side Make targets (migrations, dev user creation, embedding
-backfills) run through `apps/backend/scripts/uv-run.sh`, which skips the sync
-whenever a proxy is configured, so those commands don't rewrite `uv.lock` either.
+unchanged. Container-side Make targets (migrations, `check-migrations`, dev user
+creation, embedding backfills) run through `apps/backend/scripts/uv-run.sh`, which
+skips the sync whenever a proxy is configured, so those commands don't rewrite
+`uv.lock` either. They reuse the virtual environment the backend synced at startup,
+so after changing dependencies, start or recreate the backend before running them.
