@@ -2,10 +2,34 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from unittest.mock import MagicMock, patch
 
+import httpx2
 import pytest
-from pydantic_ai import models
+from pydantic import ValidationError
+from pydantic_ai import Agent, AgentRunResultEvent, models
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.openai import OpenAIResponsesModel
+
+from core.config import Settings
+from schemas.chat_content import (
+    AssistantMessage,
+    MealProposalBlock,
+    RecipeCardBlock,
+    TextBlock,
+)
 
 
 # Block any real model requests in tests
@@ -138,6 +162,7 @@ class TestGetChatModel:
         """Test returns Azure model when provider is azure_openai."""
         mock_is_azure.return_value = True
         mock_validate.return_value = True
+        mock_settings.return_value.LLM_PROVIDER = "azure_openai"
         mock_settings.return_value.CHAT_MODEL = "gpt-4"
         mock_settings.return_value.AZURE_OPENAI_ENDPOINT = (
             "https://test.openai.azure.com"
@@ -163,6 +188,7 @@ class TestGetChatModel:
         """Test reasoning models use the low-effort cost and latency safeguard."""
         mock_is_azure.return_value = True
         mock_validate.return_value = True
+        mock_settings.return_value.LLM_PROVIDER = "azure_openai"
         mock_settings.return_value.CHAT_MODEL = "gpt-5-mini"
         mock_settings.return_value.AZURE_OPENAI_ENDPOINT = (
             "https://test.openai.azure.com"
@@ -187,6 +213,7 @@ class TestGetChatModel:
     ) -> None:
         """Test returns Gemini model when Azure is not configured."""
         mock_is_azure.return_value = False
+        mock_settings.return_value.LLM_PROVIDER = "gemini"
         mock_settings.return_value.CHAT_MODEL = "gemini-2.0-flash-exp"
         mock_settings.return_value.GEMINI_API_KEY = "test-gemini-key"
 
@@ -209,6 +236,7 @@ class TestGetChatModel:
         """Test falls back to Gemini when Azure credentials are invalid."""
         mock_is_azure.return_value = True
         mock_validate.return_value = False
+        mock_settings.return_value.LLM_PROVIDER = "azure_openai"
         mock_settings.return_value.CHAT_MODEL = "gemini-2.0-flash-exp"
         mock_settings.return_value.GEMINI_API_KEY = "test-gemini-key"
 
@@ -218,6 +246,308 @@ class TestGetChatModel:
         assert model is not None
         # Falls back to Gemini model
         assert "Google" in type(model).__name__
+
+
+class TestDirectOpenAIChat:
+    def test_override_uses_responses_and_independent_effort(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from services.ai.model_factory import get_chat_model, get_chat_model_details
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-openai-key",
+            OPENAI_CHAT_REASONING_EFFORT="high",
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="test-gemini-key",
+        )
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://example.test/v1")
+        with patch("services.ai.model_factory.get_settings", return_value=settings):
+            model = get_chat_model()
+
+        assert isinstance(model, OpenAIResponsesModel)
+        assert model.model_name == "gpt-6-luna"
+        assert model.system == "openai"
+        assert str(model.client.base_url) == "https://api.openai.com/v1/"
+        assert model.settings == {"openai_reasoning_effort": "high"}
+        assert get_chat_model_details(settings) == ("openai", "gpt-6-luna", "high")
+
+    def test_missing_openai_key_never_falls_back(self) -> None:
+        from services.ai.model_factory import ChatConfigurationError, get_chat_model
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY=" ",
+            GEMINI_API_KEY="test-gemini-key",
+        )
+        with (
+            patch("services.ai.model_factory.get_settings", return_value=settings),
+            patch("services.ai.model_factory._create_gemini_model") as gemini,
+            pytest.raises(ChatConfigurationError, match="OPENAI_API_KEY"),
+        ):
+            get_chat_model()
+        gemini.assert_not_called()
+
+    def test_override_does_not_change_other_workloads(self) -> None:
+        from services.ai.model_factory import (
+            clear_embedding_client_cache,
+            get_embedding_client,
+            get_multimodal_model,
+            get_text_model,
+        )
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-openai-key",
+            GEMINI_API_KEY="test-gemini-key",
+        )
+        clear_embedding_client_cache()
+        try:
+            with patch("services.ai.model_factory.get_settings", return_value=settings):
+                assert get_text_model().model_name == settings.TEXT_MODEL
+                assert get_multimodal_model().model_name == settings.MULTIMODAL_MODEL
+                assert "google" in type(get_embedding_client()).__module__
+        finally:
+            clear_embedding_client_cache()
+
+    def test_disabling_override_restores_configured_chat(self) -> None:
+        from services.ai.model_factory import get_chat_model, get_chat_model_details
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE=None,
+            GEMINI_API_KEY="test-gemini-key",
+        )
+        with patch("services.ai.model_factory.get_settings", return_value=settings):
+            model = get_chat_model()
+        assert model.model_name == settings.CHAT_MODEL
+        assert get_chat_model_details(settings) == ("gemini", settings.CHAT_MODEL, None)
+
+    @pytest.mark.parametrize("value", ["", "  "])
+    def test_empty_override_env_disables_override(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("CHAT_PROVIDER_OVERRIDE", value)
+
+        assert Settings(SECRET_KEY="test").CHAT_PROVIDER_OVERRIDE is None
+
+    def test_invalid_reasoning_effort_is_rejected(self) -> None:
+        with pytest.raises(ValidationError, match="OPENAI_CHAT_REASONING_EFFORT"):
+            Settings(SECRET_KEY="test", OPENAI_CHAT_REASONING_EFFORT="invalid")  # type: ignore[arg-type]
+
+    @pytest.mark.asyncio
+    async def test_responses_stream_tools_and_cross_provider_history(self) -> None:
+        from services.ai.model_factory import get_chat_model
+
+        requests: list[dict[str, object]] = []
+
+        def response(request: httpx2.Request) -> httpx2.Response:
+            assert request.url.path == "/v1/responses"
+            body = json.loads(request.content)
+            requests.append(body)
+            if len(requests) == 1:
+                name, arguments, call_id = (
+                    "search_recipes",
+                    '{"query":"soup"}',
+                    "call_1",
+                )
+            else:
+                name, arguments, call_id = (
+                    "final_result",
+                    json.dumps(
+                        {
+                            "blocks": [
+                                {"type": "text", "text": "Here is soup."},
+                                {"type": "recipe_card", "title": "Soup"},
+                                {
+                                    "type": "meal_proposal",
+                                    "proposal_id": "proposal-1",
+                                    "date": "2026-12-19",
+                                    "day_label": "Saturday",
+                                },
+                            ]
+                        }
+                    ),
+                    "call_2",
+                )
+            item = {
+                "id": f"fc_{len(requests)}",
+                "type": "function_call",
+                "call_id": call_id,
+                "name": name,
+                "arguments": arguments,
+                "status": "completed",
+            }
+            response_data = {
+                "id": f"resp_{len(requests)}",
+                "object": "response",
+                "created_at": 1730000000,
+                "status": "completed",
+                "model": "gpt-6-luna",
+                "output": [item],
+                "parallel_tool_calls": True,
+                "tool_choice": "auto",
+                "tools": [],
+            }
+            events = [
+                {
+                    "type": "response.created",
+                    "response": {**response_data, "output": []},
+                },
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {**item, "arguments": "", "status": "in_progress"},
+                },
+                {
+                    "type": "response.function_call_arguments.delta",
+                    "output_index": 0,
+                    "item_id": item["id"],
+                    "delta": arguments,
+                },
+                {
+                    "type": "response.function_call_arguments.done",
+                    "output_index": 0,
+                    "item_id": item["id"],
+                    "arguments": arguments,
+                },
+                {"type": "response.output_item.done", "output_index": 0, "item": item},
+                {"type": "response.completed", "response": response_data},
+            ]
+            stream = "".join(
+                f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+                for event in events
+            )
+            return httpx2.Response(
+                200, text=stream, headers={"content-type": "text/event-stream"}
+            )
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-key",
+        )
+        history = [
+            ModelRequest(parts=[UserPromptPart(content="I like soup")]),
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        "search_recipes", {"query": "soup"}, tool_call_id="old-call"
+                    )
+                ],
+                model_name="historical",
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        "search_recipes", {"recipes": ["Soup"]}, tool_call_id="old-call"
+                    )
+                ]
+            ),
+            ModelResponse(
+                parts=[TextPart(content="Soup is a good choice.")],
+                model_name="historical",
+            ),
+        ]
+        async with httpx2.AsyncClient(
+            transport=httpx2.MockTransport(response)
+        ) as client:
+            with patch("services.ai.model_factory.get_settings", return_value=settings):
+                model = get_chat_model(client)
+            agent = Agent(model, output_type=AssistantMessage)
+
+            @agent.tool_plain
+            def search_recipes(query: str) -> dict[str, list[str]]:
+                return {"recipes": [query]}
+
+            events_seen: list[object] = []
+            with patch.object(models, "ALLOW_MODEL_REQUESTS", True):
+                async with agent.run_stream_events(
+                    "Find another", message_history=history
+                ) as stream:
+                    async for event in stream:
+                        events_seen.append(event)
+
+        assert len(requests) == 2
+        assert requests[0]["model"] == "gpt-6-luna"
+        assert isinstance(requests[0]["reasoning"], dict)
+        assert requests[0]["reasoning"]["effort"] == "low"
+        assert requests[0]["stream"] is True
+        assert "I like soup" in json.dumps(requests[0]["input"])
+        assert "old-call" in json.dumps(requests[0]["input"])
+        assert "call_1" in json.dumps(requests[1]["input"])
+        assert any(isinstance(event, FunctionToolCallEvent) for event in events_seen)
+        assert any(isinstance(event, FunctionToolResultEvent) for event in events_seen)
+        final = next(
+            event for event in events_seen if isinstance(event, AgentRunResultEvent)
+        )
+        block = final.result.output.blocks[0]
+        assert isinstance(block, TextBlock)
+        assert block.text == "Here is soup."
+        assert isinstance(final.result.output.blocks[1], RecipeCardBlock)
+        assert isinstance(final.result.output.blocks[2], MealProposalBlock)
+
+    @pytest.mark.asyncio
+    async def test_openai_request_failure_does_not_fall_back(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from api.v1.chat import _get_user_friendly_error_message
+        from services.ai.model_factory import get_chat_model
+
+        def reject(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(401, json={"error": {"message": "invalid key"}})
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-key",
+            GEMINI_API_KEY="test-gemini-key",
+        )
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(reject)) as client:
+            with (
+                patch("services.ai.model_factory.get_settings", return_value=settings),
+                patch("services.ai.model_factory._create_gemini_model") as gemini,
+                patch.object(models, "ALLOW_MODEL_REQUESTS", True),
+            ):
+                agent = Agent(get_chat_model(client))
+                with pytest.raises(ModelHTTPError) as error:
+                    await agent.run("Hello")
+                gemini.assert_not_called()
+        with caplog.at_level(logging.ERROR, logger="api.v1.chat"):
+            message = _get_user_friendly_error_message(error.value, provider="openai")
+        assert "API key" in message
+        assert "invalid key" not in message
+        assert "status=401" in caplog.text
+        assert "invalid key" not in caplog.text
+
+    def test_openai_server_error_is_logged_with_provider_message(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from api.v1.chat import _get_user_friendly_error_message
+
+        exc = ModelHTTPError(
+            500, "gpt-6-luna", {"message": "upstream failure", "type": "server_error"}
+        )
+        with caplog.at_level(logging.ERROR, logger="api.v1.chat"):
+            _get_user_friendly_error_message(exc, provider="openai")
+
+        assert "status=500" in caplog.text
+        assert "message=upstream failure" in caplog.text
+
+    def test_default_provider_keeps_existing_rate_limit_message(self) -> None:
+        from api.v1.chat import _get_user_friendly_error_message
+
+        message = _get_user_friendly_error_message(
+            ModelHTTPError(429, "gemini-3-flash-preview", "rate limit exceeded"),
+            provider="gemini",
+        )
+
+        assert message == (
+            "You've sent too many requests. Please wait a minute before trying again."
+        )
 
 
 class TestGetMultimodalModel:

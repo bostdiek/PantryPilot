@@ -259,3 +259,74 @@ INFO: Using Azure OpenAI chat model: gpt-4o-mini
 INFO: Using Azure OpenAI for embeddings: text-embedding-3-small
 INFO: Using Azure OpenAI text model: gpt-4o-mini
 ```
+
+### Optional direct OpenAI chat experiment
+
+For local or development use only, add the following to `.env.dev` at the
+repository root:
+
+```bash
+CHAT_PROVIDER_OVERRIDE=openai
+OPENAI_API_KEY=your-openai-api-key
+OPENAI_CHAT_MODEL=gpt-6-luna
+OPENAI_CHAT_REASONING_EFFORT=low
+```
+
+Use an OpenAI API key with model access and billing enabled; keep it in the
+untracked environment file or a secret store, never in source control. Restart
+alone does not pick up changes to `.env.dev`, because Docker Compose sets the
+environment only when it creates the container. After changing these settings,
+recreate the backend:
+
+```bash
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml \
+  up -d --force-recreate backend
+```
+
+Direct chat sends development conversation history and context to OpenAI and
+incurs API charges. Reasoning effort accepts `none`, `low`, `medium`, `high`, or
+`xhigh`; choose a value supported by the model. The Responses API is used for
+chat only. Keep the
+existing provider, model, and credentials configured for extraction, titles,
+recipe context, and embeddings; no migration or re-embedding is needed.
+
+For a backend started directly from `apps/backend`, pass
+`--env-file ../../.env.dev` to `uv run` so it reads the same file, and stop and
+start that process after changing it.
+
+For Azure dev deployments through GitHub Actions:
+
+1. Add `OPENAI_API_KEY` as a secret in the GitHub `dev` environment.
+2. Set the `dev` environment variable `CHAT_PROVIDER_OVERRIDE` to `openai`.
+   Optionally set `OPENAI_CHAT_MODEL` and `OPENAI_CHAT_REASONING_EFFORT`; they
+   default to `gpt-6-luna` and `low`.
+3. Run **Deploy to Dev** or deploy from `main`. The workflow writes the secret
+   to Key Vault and configures the backend's managed-identity secret reference.
+   The workflow rejects an enabled override without a key, or with an invalid
+   reasoning effort, before migrations. While the override is disabled, an
+   invalid `OPENAI_CHAT_REASONING_EFFORT` can't block deployment.
+
+The override is disabled by default and production is unchanged. To roll back
+locally, remove `CHAT_PROVIDER_OVERRIDE` from `.env.dev` and recreate the backend
+container with the `--force-recreate` command above (a plain `docker compose
+restart` keeps the old value and continues sending chat to OpenAI). For Azure dev,
+clear the GitHub environment variable and redeploy. The selected provider applies
+to all turns after the backend is recreated, including existing conversations whose
+history is replayed to that provider. Disabling the override removes only the
+`OPENAI_*` environment settings; while the `OPENAI_API_KEY` GitHub secret remains,
+the Container App secret and Key Vault secret are kept, because Container Apps
+cannot delete a secret that the active revision still references. To remove the
+key entirely, delete the GitHub secret after the rollback deployment has finished
+and redeploy again; the Key Vault secret remains until explicitly rotated or
+deleted. Missing or rejected credentials and model access errors are
+reported rather than falling back.
+
+Development Docker builds can use local package registries without changing CI
+or production defaults. Set `UV_DEFAULT_INDEX` and `NPM_CONFIG_REGISTRY` in the
+root `.env.dev` to the appropriate proxy URLs. The backend explicitly syncs using
+a temporary proxy lock inside the container, leaving the repository lockfile
+unchanged. Container-side Make targets (migrations, `check-migrations`, dev user
+creation, embedding backfills) run through `apps/backend/scripts/uv-run.sh`, which
+skips the sync whenever a proxy is configured, so those commands don't rewrite
+`uv.lock` either. They reuse the virtual environment the backend synced at startup,
+so after changing dependencies, start or recreate the backend before running them.
