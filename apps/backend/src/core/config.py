@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -110,6 +110,28 @@ class Settings(BaseSettings):
         """Treat an empty or whitespace-only override as disabled."""
         if isinstance(v, str):
             return v.strip() or None
+        return v
+
+    @field_validator("OPENAI_CHAT_REASONING_EFFORT", mode="before")
+    @classmethod
+    def normalize_openai_chat_reasoning_effort(
+        cls, v: object, info: ValidationInfo
+    ) -> object:
+        """Default a blank effort, and ignore an invalid one while chat is off.
+
+        An invalid value is still rejected when direct OpenAI chat is enabled,
+        but it must not stop the backend from starting after a rollback.
+        """
+        if isinstance(v, str):
+            v = v.strip().lower() or "low"
+        if info.data.get("CHAT_PROVIDER_OVERRIDE") != "openai" and v not in (
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        ):
+            return "low"
         return v
 
     @field_validator("CORS_ORIGINS", mode="before")

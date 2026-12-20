@@ -336,9 +336,32 @@ class TestDirectOpenAIChat:
 
         assert Settings(SECRET_KEY="test").CHAT_PROVIDER_OVERRIDE is None
 
+    @pytest.mark.parametrize(
+        ("value", "expected"), [("", "low"), ("bogus", "low"), (" HIGH ", "high")]
+    )
+    def test_reasoning_effort_env_does_not_block_startup_when_disabled(
+        self, monkeypatch: pytest.MonkeyPatch, value: str, expected: str
+    ) -> None:
+        monkeypatch.delenv("CHAT_PROVIDER_OVERRIDE", raising=False)
+        monkeypatch.setenv("OPENAI_CHAT_REASONING_EFFORT", value)
+
+        assert Settings(SECRET_KEY="test").OPENAI_CHAT_REASONING_EFFORT == expected
+
+    def test_blank_reasoning_effort_defaults_when_enabled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CHAT_PROVIDER_OVERRIDE", "openai")
+        monkeypatch.setenv("OPENAI_CHAT_REASONING_EFFORT", " ")
+
+        assert Settings(SECRET_KEY="test").OPENAI_CHAT_REASONING_EFFORT == "low"
+
     def test_invalid_reasoning_effort_is_rejected(self) -> None:
         with pytest.raises(ValidationError, match="OPENAI_CHAT_REASONING_EFFORT"):
-            Settings(SECRET_KEY="test", OPENAI_CHAT_REASONING_EFFORT="invalid")  # type: ignore[arg-type]
+            Settings(
+                SECRET_KEY="test",
+                CHAT_PROVIDER_OVERRIDE="openai",
+                OPENAI_CHAT_REASONING_EFFORT="invalid",  # type: ignore[arg-type]
+            )
 
     @pytest.mark.asyncio
     async def test_responses_stream_tools_and_cross_provider_history(self) -> None:
@@ -588,6 +611,43 @@ class TestDirectOpenAIChat:
         exported = "".join(span.to_json() for span in spans)
         assert "invalid_api_key" in exported or str(status) in exported
         assert fragment not in exported
+
+    @pytest.mark.asyncio
+    async def test_openai_context_limit_error_suggests_new_conversation(
+        self,
+    ) -> None:
+        from api.v1.chat import _get_user_friendly_error_message
+        from services.ai.model_factory import get_chat_model
+
+        def too_long(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "Your input exceeds the context window.",
+                        "type": "invalid_request_error",
+                        "code": "context_length_exceeded",
+                    }
+                },
+            )
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-key",
+        )
+        async with httpx2.AsyncClient(
+            transport=httpx2.MockTransport(too_long)
+        ) as client:
+            with (
+                patch("services.ai.model_factory.get_settings", return_value=settings),
+                patch.object(models, "ALLOW_MODEL_REQUESTS", True),
+            ):
+                with pytest.raises(ModelHTTPError) as error:
+                    await Agent(get_chat_model(client)).run("Hello")
+
+        message = _get_user_friendly_error_message(error.value, provider="openai")
+        assert "start a new conversation" in message
 
     @pytest.mark.asyncio
     async def test_openai_non_auth_errors_keep_provider_message(self) -> None:

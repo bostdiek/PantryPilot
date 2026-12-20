@@ -492,6 +492,13 @@ def _get_user_friendly_error_message(
     }
     if provider == "openai" and isinstance(exc, ModelHTTPError):
         _log_openai_http_error(exc)
+        if exc.status_code == 400 and exc.provider_error_code == (
+            "context_length_exceeded"
+        ):
+            return (
+                "This conversation is too long for the AI to process. "
+                "Please start a new conversation."
+            )
         if exc.status_code in provider_errors:
             return provider_errors[exc.status_code]
     exc_str = str(exc).lower()
