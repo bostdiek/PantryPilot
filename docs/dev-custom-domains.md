@@ -256,10 +256,11 @@ retention without the live check.
 
 If rollout fails, stop other deploys and retain DNS/certificates and DB state.
 Redeploy the recorded known-good application candidate with this hosting-aware
-workflow, using the current full binding snapshot and the chosen SHA-tagged
-image. Do not use database downgrade, certificate deletion, or an old workflow
-as rollback. Recover lost bindings from the saved inventory only after explicit
-cloud-mutation approval.
+workflow, using the current full binding snapshot and the recorded known-good
+image digest and source commit. Do not select the image by its SHA tag, which
+may move on a rebuild. Do not use database downgrade, certificate deletion, or
+an old workflow as rollback. Recover lost bindings from the saved inventory
+only after explicit cloud-mutation approval.
 
 ## 5. Real-browser acceptance gate
 
