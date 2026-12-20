@@ -82,10 +82,12 @@ place; verify revision references before any manual cleanup.
 Manual workflow dispatch requires the exact `sha256:...` image digest from the
 target environment's build and its full source commit SHA. Run the deployment
 workflow from the current deployment-automation branch, not the historical
-source ref. The workflow checks the image's source commit label, uses that
-commit's migrations and frontend, and uses the selected workflow branch's
-deployment scripts and infrastructure. SHA tags are for traceability and may
-move on a rebuild.
+source ref. The workflow checks the image's source commit label and baked-in
+build identity, uses that commit's migrations and frontend, and uses the
+selected workflow branch's deployment scripts and infrastructure. These
+metadata checks do not prove the image implements the version endpoint; the
+post-deployment check verifies its response. SHA tags are for traceability and
+may move on a rebuild.
 
 An older migration tree cannot deploy against a database revision it does not
 recognize. Do not use manual deployment as a rollback around that check; use
@@ -115,10 +117,60 @@ successful build on `main` or `production` can automatically start its
 deployment workflow, so use an approved window and make sure existing
 environments are protected before triggering it.
 
-Supply that digest to the full Bicep deployment, then bootstrap the database,
-Key Vault connection secret, Container App and required domain bindings before
-using the normal deployment workflow. See the first-environment and hosting
-prerequisites in [authentication sessions](authentication-sessions.md) and
+The full template cannot create a fresh backend directly: the app references
+Key Vault secrets using its system-assigned identity, but the role assignment
+depends on that app's identity. Bootstrap the identity before applying the
+full template. This procedure has not been validated in a fresh Azure
+environment; use an approved window and stop if any step fails.
+
+1. Deploy `infra/modules/keyvault.bicep` with the full template's vault name
+   `ppkv${ENVIRONMENT}${AZURE_UNIQUE_SUFFIX}`, location and RBAC enabled.
+   Create a workload-profiles-enabled Container Apps environment named
+   `pantrypilot-env-${ENVIRONMENT}-${AZURE_UNIQUE_SUFFIX}` in the same resource
+   group and location.
+2. Create `pantrypilot-backend-${ENVIRONMENT}` in that environment with a
+   system-assigned identity and the digest-pinned backend image. Use registry
+   credentials as the full template does, no ingress, no Key Vault references
+   or secret-referencing environment variables, and a harmless command such as
+   `sleep infinity` instead of starting the application. Do not send traffic to
+   this bootstrap revision.
+3. Assign **Key Vault Secrets User** at the vault scope to the app's
+   system-assigned principal. Use the same assignment name as the full
+   template, `guid(vault.id, app.name, 'Key Vault Secrets User')`, so it
+   updates the existing assignment rather than attempting a conflicting one.
+   For example, deploy this temporary Bicep template in the resource group,
+   passing the vault and app names:
+
+   ```bicep
+   param vaultName string
+   param appName string
+   resource vault 'Microsoft.KeyVault/vaults@2026-02-01' existing = {
+     name: vaultName
+   }
+   resource app 'Microsoft.App/containerApps@2024-10-02-preview' existing = {
+     name: appName
+   }
+   resource access 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+     name: guid(vault.id, app.name, 'Key Vault Secrets User')
+     scope: vault
+     properties: {
+       roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+       principalId: app.identity.principalId
+       principalType: 'ServicePrincipal'
+     }
+   }
+   ```
+
+4. Allow the role assignment to propagate. Apply the full Bicep template with
+   the same names, location, selected digest and a unique revision suffix. It
+   provisions the database and vault secrets and replaces the bootstrap app
+   configuration, including external ingress and automatic traffic to the new
+   revision. Complete database migrations, verify the app can read its secrets
+   and the revision is healthy, and configure required domain bindings before
+   relying on it or using normal deployments.
+
+See the first-environment and hosting prerequisites in
+[authentication sessions](authentication-sessions.md) and
 [dev custom domains](dev-custom-domains.md). Never substitute a mutable tag.
 
 ### Roll back without changing the database

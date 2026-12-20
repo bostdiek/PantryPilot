@@ -45,6 +45,16 @@ if [[ "$IMAGE_COMMIT" != "$IMAGE_SHA" ]]; then
   echo "::error::The image build commit does not match the selected source commit."
   exit 1
 fi
+IMAGE_ENV=$(docker image inspect --format '{{json .Config.Env}}' "$IMAGE")
+if ! jq -e --arg sha "$IMAGE_SHA" '
+  if type == "array" then
+    (map(select(startswith("BUILD_COMMIT_SHA="))) == ["BUILD_COMMIT_SHA=" + $sha])
+    and (map(select(startswith("IMAGE_VERSION="))) == ["IMAGE_VERSION=" + $sha])
+  else false end
+' <<< "$IMAGE_ENV" >/dev/null; then
+  echo "::error::The image must contain matching BUILD_COMMIT_SHA and IMAGE_VERSION values."
+  exit 1
+fi
 
 echo "commit-sha=$IMAGE_SHA" >> "$GITHUB_OUTPUT"
 echo "digest=$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"

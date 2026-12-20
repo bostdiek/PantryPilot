@@ -186,7 +186,15 @@ def image_env(tmp_path: Path) -> dict[str, str]:
         'echo "$*" >> "$TEST_DIR/docker.log"\n'
         'if [[ "$1" == "pull" ]]; then exit "${PULL_STATUS:-0}"; fi\n'
         'if [[ "$1 $2" == "image inspect" ]]; then\n'
-        '  echo "${LABEL_SHA:-$IMAGE_SHA}"; exit 0\n'
+        '  if [[ "$4" == *".Config.Labels"* ]]; then\n'
+        '    echo "${LABEL_SHA:-$IMAGE_SHA}"\n'
+        "  else\n"
+        '    jq -cn --arg commit "${BAKED_COMMIT-$IMAGE_SHA}" '
+        '--arg version "${BAKED_VERSION-$IMAGE_SHA}" '
+        '\'[if $commit == "" then empty else "BUILD_COMMIT_SHA=" + $commit end, '
+        'if $version == "" then empty else "IMAGE_VERSION=" + $version end]\'\n'
+        "  fi\n"
+        "  exit 0\n"
         "fi\n"
         "exit 1\n"
     )
@@ -311,6 +319,50 @@ def test_manual_deploy_rejects_unverifiable_image(
         ["bash", str(RESOLVE_SCRIPT)], env=image_env, capture_output=True, text=True
     )
     assert result.returncode != 0
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("event", ["workflow_dispatch", "workflow_run"])
+@pytest.mark.parametrize(
+    ("commit", "version"),
+    [
+        ("", ""),
+        ("", "a" * 40),
+        ("a" * 40, ""),
+        ("c" * 40, "a" * 40),
+        ("a" * 40, "c" * 40),
+    ],
+)
+def test_image_preflight_rejects_missing_or_mismatched_baked_identity(
+    tmp_path: Path, image_env: dict[str, str], event: str, commit: str, version: str
+) -> None:
+    digest = "sha256:" + "b" * 64
+    image_env.update(
+        EVENT_NAME=event,
+        MANUAL_IMAGE_DIGEST=digest,
+        BAKED_COMMIT=commit,
+        BAKED_VERSION=version,
+    )
+    if event == "workflow_run":
+        artifact = tmp_path / "backend-image" / "backend-image.json"
+        artifact.parent.mkdir()
+        artifact.write_text(
+            json.dumps(
+                {
+                    "commit_sha": image_env["IMAGE_SHA"],
+                    "digest": digest,
+                    "run_id": "456",
+                    "run_attempt": "2",
+                }
+            )
+        )
+
+    result = subprocess.run(
+        ["bash", str(RESOLVE_SCRIPT)], env=image_env, capture_output=True, text=True
+    )
+
+    assert result.returncode != 0
+    assert "matching BUILD_COMMIT_SHA and IMAGE_VERSION" in result.stdout
     assert not (tmp_path / "output").exists()
 
 
