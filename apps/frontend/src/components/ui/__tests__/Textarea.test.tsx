@@ -87,4 +87,55 @@ describe('Textarea', () => {
     fireEvent(window, new Event('resize'));
     expect(textarea).toHaveStyle({ height: '140px' });
   });
+
+  it('recalculates the height when ResizeObserver reports a width change', () => {
+    let resizeCallback:
+      | ((entries: Array<{ contentRect: { width: number } }>) => void)
+      | undefined;
+    const disconnect = vi.fn();
+
+    class MockResizeObserver {
+      constructor(
+        callback: (entries: Array<{ contentRect: { width: number } }>) => void
+      ) {
+        resizeCallback = callback;
+      }
+
+      observe = vi.fn();
+      disconnect = disconnect;
+      unobserve = vi.fn();
+    }
+
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    const scrollHeight = vi
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(80);
+    const { unmount } = render(
+      <Textarea autoResize value="Instruction" readOnly />
+    );
+    const textarea = screen.getByRole('textbox');
+
+    scrollHeight.mockReturnValue(140);
+    resizeCallback?.([{ contentRect: { width: 320 } }]);
+    expect(textarea).toHaveStyle({ height: '140px' });
+
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('recalculates the height on input for uncontrolled textareas', () => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return (this as HTMLTextAreaElement).value.length > 10 ? 180 : 80;
+      }
+    );
+    render(<Textarea autoResize defaultValue="" />);
+    const textarea = screen.getByRole('textbox');
+
+    fireEvent.input(textarea, {
+      target: { value: 'A much longer instruction' },
+    });
+
+    expect(textarea).toHaveStyle({ height: '180px' });
+  });
 });
