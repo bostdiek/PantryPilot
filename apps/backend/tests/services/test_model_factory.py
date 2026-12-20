@@ -196,6 +196,7 @@ class TestGetChatModel:
         assert model is not None
         # Gemini model is GoogleModel type
         assert "Google" in type(model).__name__
+        assert model.settings is None
 
     @patch("services.ai.model_factory._validate_azure_credentials")
     @patch("services.ai.model_factory._is_azure_provider")
