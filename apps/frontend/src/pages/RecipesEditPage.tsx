@@ -415,7 +415,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
 
   return (
     <Container size="md">
-      <Card variant="default" className="mt-6 p-6">
+      <Card variant="default" noPadding className="mt-6 p-4 sm:p-6">
         <h1 className="mb-4 text-2xl font-bold">Edit Recipe</h1>
 
         <form
@@ -464,7 +464,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
           </div>
 
           {/* Prep, Cook, Servings */}
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Input
               label="Prep (min)"
               type="number"
@@ -557,11 +557,14 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
           <div className="space-y-2">
             <h2 className="text-lg font-semibold">Ingredients</h2>
             {form.ingredients.map((ing, idx) => (
-              <div key={idx} className="flex items-end justify-between gap-4">
-                <div className="grid flex-1 grid-cols-6 items-end gap-2">
+              <div
+                key={idx}
+                className="flex flex-col items-stretch gap-2 rounded-md border border-gray-200 p-3 lg:flex-row lg:items-end lg:gap-4"
+              >
+                <div className="grid min-w-0 flex-1 grid-cols-2 items-end gap-2 lg:grid-cols-4">
                   <Input
                     label={`Ingredient ${idx + 1}`}
-                    className="col-span-2"
+                    className="col-span-2 min-w-0"
                     value={ing.name}
                     onChange={(v) =>
                       dispatch({
@@ -575,7 +578,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                   <Input
                     label="Qty"
                     type="number"
-                    className="col-span-1"
+                    className="min-w-0"
                     value={ing.quantity_value?.toString() ?? ''}
                     onChange={(v) =>
                       dispatch({
@@ -590,7 +593,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                   />
                   <Input
                     label="Unit"
-                    className="col-span-1"
+                    className="min-w-0"
                     value={ing.quantity_unit ?? ''}
                     onChange={(v) =>
                       dispatch({
@@ -603,7 +606,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                   />
                   <Input
                     label="Method"
-                    className="col-span-1"
+                    className="min-w-0"
                     value={ing.prep?.method ?? ''}
                     onChange={(v) =>
                       dispatch({
@@ -616,7 +619,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                   />
                   <Input
                     label="Size"
-                    className="col-span-1"
+                    className="min-w-0"
                     value={ing.prep?.size_descriptor ?? ''}
                     onChange={(v) =>
                       dispatch({
@@ -636,7 +639,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                     variant="ghost"
                     size="sm"
                     iconOnly
-                    className="min-h-[44px] min-w-[44px] flex-shrink-0 p-2 text-red-500 hover:bg-red-50 hover:text-red-700"
+                    className="min-h-11 min-w-11 shrink-0 self-end p-2 text-red-500 hover:bg-red-50 hover:text-red-700"
                     onClick={() =>
                       dispatch({ type: 'REMOVE_INGREDIENT', index: idx })
                     }
@@ -652,6 +655,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
               type="button"
               variant="outline"
               size="sm"
+              className="min-h-11"
               onClick={() => dispatch({ type: 'ADD_INGREDIENT' })}
             >
               + Add Ingredient
@@ -662,15 +666,40 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
           <div className="space-y-2">
             <h2 className="text-lg font-semibold">Instructions</h2>
             {form.instructions.map((step, idx) => (
-              <div key={idx} className="flex items-start space-x-2">
-                <div className="flex flex-col space-y-1 pt-2">
+              <div key={idx} className="rounded-md border border-gray-200 p-3">
+                <div className="space-y-1">
+                  <label
+                    className="block text-sm font-medium text-gray-700"
+                    htmlFor={`step-${idx}`}
+                  >
+                    Step {idx + 1}
+                  </label>
+                  <Textarea
+                    id={`step-${idx}`}
+                    autoResize
+                    value={step}
+                    rows={3}
+                    maxLength={1000}
+                    onPaste={(e) => handleInstructionPaste(e, idx)}
+                    onChange={(e) =>
+                      dispatch({
+                        type: 'SET_INSTRUCTION',
+                        index: idx,
+                        value: e.target.value,
+                      })
+                    }
+                    placeholder={`Describe step ${idx + 1}...`}
+                    aria-label={`Step ${idx + 1}`}
+                  />
+                </div>
+                <div className="mt-1 flex items-center">
                   <button
                     type="button"
                     onClick={() =>
                       dispatch({ type: 'MOVE_INSTRUCTION_UP', index: idx })
                     }
                     disabled={idx === 0}
-                    className="p-1 text-gray-400 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-30"
+                    className="flex min-h-11 min-w-11 items-center justify-center text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-30"
                     aria-label={`Move step ${idx + 1} up`}
                   >
                     <svg
@@ -691,7 +720,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                       dispatch({ type: 'MOVE_INSTRUCTION_DOWN', index: idx })
                     }
                     disabled={idx === form.instructions.length - 1}
-                    className="p-1 text-gray-400 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-30"
+                    className="flex min-h-11 min-w-11 items-center justify-center text-gray-500 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-30"
                     aria-label={`Move step ${idx + 1} down`}
                   >
                     <svg
@@ -706,46 +735,13 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                       />
                     </svg>
                   </button>
-                </div>
-
-                {/* Constrained reading width for better typography */}
-                <div className="mx-auto max-w-prose flex-1">
-                  <div className="space-y-1">
-                    <label
-                      className="block text-sm font-medium text-gray-700"
-                      htmlFor={`step-${idx}`}
-                    >
-                      Step {idx + 1}
-                    </label>
-                    <Textarea
-                      id={`step-${idx}`}
-                      value={step}
-                      rows={3}
-                      maxLength={1000} // reasonable limit for individual steps
-                      onPaste={(e) => handleInstructionPaste(e, idx)}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'SET_INSTRUCTION',
-                          index: idx,
-                          value: e.target.value,
-                        })
-                      }
-                      placeholder={`Describe step ${idx + 1}...`}
-                      aria-label={`Step ${idx + 1}`}
-                    />
-                  </div>
-                </div>
-
-                {form.instructions.length > 1 && (
-                  <div className="flex justify-end pt-7">
-                    {' '}
-                    {/* Align with textarea top */}
+                  {form.instructions.length > 1 && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       iconOnly
-                      className="min-h-[44px] min-w-[44px] p-2 text-red-500 hover:bg-red-50 hover:text-red-700"
+                      className="ml-auto min-h-11 min-w-11 p-2 text-red-500 hover:bg-red-50 hover:text-red-700"
                       onClick={() =>
                         dispatch({ type: 'REMOVE_INSTRUCTION', index: idx })
                       }
@@ -754,14 +750,15 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                     >
                       <span className="sr-only">Remove</span>
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             ))}
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="min-h-11"
               onClick={() => dispatch({ type: 'ADD_INSTRUCTION' })}
             >
               + Add Step
@@ -769,21 +766,27 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end space-x-2">
-            {error && (
-              <div className="mr-auto" role="alert" aria-live="polite">
-                <ErrorMessage message={error} />
-              </div>
-            )}
+          {error && (
+            <div role="alert" aria-live="polite">
+              <ErrorMessage message={error} />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
               variant="ghost"
+              className="min-h-11"
               onClick={() => navigate(`/recipes/${id}`)}
               disabled={isSubmitting}
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              variant="primary"
+              className="min-h-11"
+              disabled={isSubmitting}
+            >
               {isSubmitting ? (
                 <div className="flex items-center space-x-2">
                   <LoadingSpinner />

@@ -112,6 +112,7 @@ export function PasteSplitModal({
                 <Textarea
                   id={`step-preview-${index}`}
                   focus={false}
+                  autoResize
                   value={step}
                   onChange={(e) => handleStepChange(index, e.target.value)}
                   rows={3}
