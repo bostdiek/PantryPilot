@@ -204,8 +204,8 @@ class TestGenerateContext:
 
         with patch("google.genai.Client", return_value=mock_client):
             generator = RecipeContextGenerator(api_key="test-key")
-            result = await generator.generate_context(  # type: ignore[arg-type]
-                MockRecipe(name="Test Recipe")
+            result = await generator.generate_context(
+                MockRecipe(name="Test Recipe")  # type: ignore[arg-type]
             )
 
         assert result == "A quick weeknight dinner."
