@@ -1,9 +1,14 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Textarea } from '../Textarea';
 
 describe('Textarea', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it('renders with provided props and forwards native attributes', () => {
     render(<Textarea value="initial" rows={4} placeholder="Enter text" />);
 
@@ -51,5 +56,35 @@ describe('Textarea', () => {
       clipboardData: { getData: () => 'pasted' },
     } as unknown as Event);
     expect(onPaste).toHaveBeenCalled();
+  });
+
+  it('grows and shrinks when the text changes', () => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
+      function (this: Element) {
+        return (this as HTMLTextAreaElement).value.length > 10 ? 180 : 80;
+      }
+    );
+    const { rerender } = render(
+      <Textarea autoResize value="A long instruction" readOnly />
+    );
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveStyle({ height: '180px' });
+
+    rerender(<Textarea autoResize value="Short" readOnly />);
+    expect(textarea).toHaveStyle({ height: '80px' });
+  });
+
+  it('recalculates the height after resizing when ResizeObserver is unavailable', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    const scrollHeight = vi
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockReturnValue(80);
+    render(<Textarea autoResize value="Instruction" readOnly />);
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveStyle({ height: '80px' });
+
+    scrollHeight.mockReturnValue(140);
+    fireEvent(window, new Event('resize'));
+    expect(textarea).toHaveStyle({ height: '140px' });
   });
 });
