@@ -82,6 +82,18 @@ class _RecordingTracer:
         return span
 
 
+def _assert_openai_chat_telemetry(span: _RecordingSpan) -> None:
+    assert span.attributes["product.telemetry.provider"] == "openai"
+    assert span.attributes["product.telemetry.model_name"] == "gpt-6-luna"
+    assert span.attributes["product.telemetry.reasoning_effort"] == "high"
+    for name, attrs in span.events:
+        if name in {"assistant_message_started", "assistant_message_completed"}:
+            assert attrs is not None
+            assert attrs["product.telemetry.provider"] == "openai"
+            assert attrs["product.telemetry.model_name"] == "gpt-6-luna"
+            assert attrs["product.telemetry.reasoning_effort"] == "high"
+
+
 class _SpanAwareAgent:
     def __init__(self) -> None:
         self.stream_span_name: str | None = None
@@ -276,8 +288,10 @@ async def test_stream_chat_message_success(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("direct_openai", [False, True])
 async def test_agent_stream_runs_inside_assistant_span(
     monkeypatch: pytest.MonkeyPatch,
+    direct_openai: bool,
 ) -> None:
     """Verify Pydantic AI streaming starts while assistant_message is current."""
     from api.v1 import chat
@@ -314,7 +328,13 @@ async def test_agent_stream_runs_inside_assistant_span(
     monkeypatch.setattr(
         chat,
         "get_settings",
-        lambda: SimpleNamespace(LLM_PROVIDER="test-provider", CHAT_MODEL="test-model"),
+        lambda: SimpleNamespace(
+            LLM_PROVIDER="test-provider",
+            CHAT_MODEL="test-model",
+            CHAT_PROVIDER_OVERRIDE="openai" if direct_openai else None,
+            OPENAI_CHAT_MODEL="gpt-6-luna",
+            OPENAI_CHAT_REASONING_EFFORT="high",
+        ),
     )
     monkeypatch.setattr(chat, "_get_or_create_conversation", _general_conversation)
     monkeypatch.setattr(chat, "_create_assistant_message", _noop_async)
@@ -343,8 +363,71 @@ async def test_agent_stream_runs_inside_assistant_span(
     assert len(assistant_spans) == 1
     assistant_span = assistant_spans[0]
     assert assistant_span.attributes["product.telemetry.request_id"] == "req-span-test"
+    if direct_openai:
+        _assert_openai_chat_telemetry(assistant_span)
     assert sensitive_prompt not in str(assistant_span.attributes)
     assert all(sensitive_prompt not in str(event) for event in assistant_span.events)
+
+
+@pytest.mark.asyncio
+async def test_chat_configuration_error_is_streamed_and_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from api.v1 import chat
+    from services.ai.model_factory import ChatConfigurationError
+
+    tracer = _RecordingTracer()
+
+    async def noop(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    async def conversation(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(recipe_id=None)
+
+    async def history(*_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    def fail() -> None:
+        raise ChatConfigurationError("Set OPENAI_API_KEY and restart the backend.")
+
+    monkeypatch.setattr(chat, "_tracer", tracer)
+    monkeypatch.setattr(chat, "_get_or_create_conversation", conversation)
+    monkeypatch.setattr(chat, "_create_assistant_message", noop)
+    monkeypatch.setattr(chat, "_update_conversation_activity", noop)
+    monkeypatch.setattr(chat, "_load_conversation_history", history)
+    monkeypatch.setattr(chat, "_mark_message_as_failed", noop)
+    monkeypatch.setattr(chat, "get_chat_agent", fail)
+    monkeypatch.setattr(
+        chat,
+        "get_settings",
+        lambda: SimpleNamespace(
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_CHAT_MODEL="gpt-6-luna",
+            OPENAI_CHAT_REASONING_EFFORT="low",
+        ),
+    )
+    response = await chat.stream_chat_message(
+        uuid4(),
+        ChatStreamRequest(content="Hello"),
+        cast(User, SimpleNamespace(id=uuid4())),
+        cast(AsyncSession, _FakeDb()),
+    )
+    chunks = [chunk async for chunk in response.body_iterator]
+    assert all("OPENAI_API_KEY" not in str(chunk) for chunk in chunks)
+    assert "OPENAI_API_KEY" in caplog.text
+    error_event = next(
+        json.loads(chunk.removeprefix("data: "))
+        for chunk in chunks
+        if '"event":"error"' in chunk
+    )
+    assert "configuration issue" in error_event["data"]["detail"]
+    error_span = next(
+        span for span in tracer.spans if span.name == "assistant_message_error"
+    )
+    assert error_span.attributes["product.telemetry.provider"] == "openai"
+    assert error_span.attributes["product.telemetry.model_name"] == "gpt-6-luna"
+    assert error_span.attributes["product.telemetry.reasoning_effort"] == "low"
 
 
 @pytest.mark.asyncio

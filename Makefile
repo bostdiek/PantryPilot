@@ -133,7 +133,7 @@ up: validate-env
 	    sleep 2; \
 	  done; \
 	  echo "✅ DB is ready. Applying migrations..."; \
-	  docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec -T backend sh -lc "uv run alembic -c /app/src/alembic.ini upgrade head"; \
+	  docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec -T backend sh -lc "sh /app/scripts/uv-run.sh alembic -c /app/src/alembic.ini upgrade head"; \
 	  echo "✅ Migrations up-to-date."'
 
 up-dev:
@@ -352,7 +352,7 @@ create-dev-user:
 	@echo "Creating dev user in backend DB..."
 	# The backend container mounts the backend source at /app, so the script
 	# is available at /app/scripts/create_dev_user.py inside the container.
-	docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec -T backend sh -lc "uv run python /app/scripts/create_dev_user.py"
+	docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec -T backend sh -lc "sh /app/scripts/uv-run.sh python /app/scripts/create_dev_user.py"
 
 
 # Convenience targets
@@ -482,7 +482,7 @@ migrate:
 	    if [ $$ATTEMPTS -le 0 ]; then echo "❌ DB not ready"; exit 1; fi; \
 	    sleep 2; \
 	  done; \
-	  docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec -T backend sh -lc "uv run alembic -c /app/src/alembic.ini upgrade head"; \
+	  docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec -T backend sh -lc "sh /app/scripts/uv-run.sh alembic -c /app/src/alembic.ini upgrade head"; \
 	  echo "✅ Migrations up-to-date."'
 
 migrate-dev:
@@ -499,10 +499,10 @@ check-migrations:
 	@./scripts/check_migrations.sh "$(ENV_FILE)" "$(COMPOSE_FILES)"
 
 backfill-embeddings:  ## Backfill embeddings for recipes without one (Docker)
-	docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec backend sh -lc "uv run python scripts/backfill_embeddings.py"
+	docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec backend sh -lc "sh /app/scripts/uv-run.sh python scripts/backfill_embeddings.py"
 
 backfill-embeddings-dry-run:  ## Show recipes that need embeddings (no changes, Docker)
-	docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec backend sh -lc "uv run python scripts/backfill_embeddings.py --dry-run"
+	docker compose --env-file $(ENV_FILE) $(COMPOSE_FILES) exec backend sh -lc "sh /app/scripts/uv-run.sh python scripts/backfill_embeddings.py --dry-run"
 
 backfill-embeddings-local:  ## Backfill embeddings (direct execution, for cloud/non-Docker)
 	cd apps/backend && PYTHONPATH=./src uv run python scripts/backfill_embeddings.py

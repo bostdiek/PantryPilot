@@ -80,7 +80,7 @@ run_alembic() {
   fi
   compose run --rm \
     -e DATABASE_URL="$(database_url "${database}")" \
-    backend sh -lc "uv run alembic -c /app/src/alembic.ini $*"
+    backend sh -lc "sh /app/scripts/uv-run.sh alembic -c /app/src/alembic.ini $*"
 }
 
 psql_exec() {

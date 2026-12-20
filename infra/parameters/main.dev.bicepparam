@@ -19,6 +19,14 @@ param braveSearchApiKey = readEnvironmentVariable('BRAVE_SEARCH_API_KEY', '')
 // Gemini API key for AI model access (used for chat/endpoints instead of Azure OpenAI)
 param geminiApiKey = readEnvironmentVariable('GEMINI_API_KEY', '')
 
+// Direct OpenAI chat is opt-in and does not change other AI workloads.
+param isDirectOpenAIChatEnabled = readEnvironmentVariable('CHAT_PROVIDER_OVERRIDE', '') == 'openai'
+param openAIApiKey = readEnvironmentVariable('OPENAI_API_KEY', '')
+param openAIChatModel = readEnvironmentVariable('OPENAI_CHAT_MODEL', 'gpt-6-luna')
+param openAIChatReasoningEffort = readEnvironmentVariable('CHAT_PROVIDER_OVERRIDE', '') == 'openai'
+  ? readEnvironmentVariable('OPENAI_CHAT_REASONING_EFFORT', 'low')
+  : 'low'
+
 // Azure OpenAI - disabled in Bicep to avoid transient 715-123420 ARM failures.
 // Models (gpt-4.1, gpt-5-mini, gpt-5-nano, text-embedding-3-small) remain deployed
 // in Azure and can be managed manually for training/evaluation use cases.
