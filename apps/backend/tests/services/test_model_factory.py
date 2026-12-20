@@ -22,6 +22,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.openai import OpenAIResponsesModel
+from pydantic_ai.models.wrapper import WrapperModel
 
 from core.config import Settings
 from schemas.chat_content import (
@@ -266,7 +267,8 @@ class TestDirectOpenAIChat:
         with patch("services.ai.model_factory.get_settings", return_value=settings):
             model = get_chat_model()
 
-        assert isinstance(model, OpenAIResponsesModel)
+        assert isinstance(model, WrapperModel)
+        assert isinstance(model.wrapped, OpenAIResponsesModel)
         assert model.model_name == "gpt-6-luna"
         assert model.system == "openai"
         assert str(model.client.base_url) == "https://api.openai.com/v1/"
@@ -522,6 +524,94 @@ class TestDirectOpenAIChat:
         assert "invalid key" not in message
         assert "status=401" in caplog.text
         assert "invalid key" not in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("streamed", [False, True])
+    @pytest.mark.parametrize("status", [401, 403])
+    async def test_openai_auth_errors_are_redacted_from_exported_spans(
+        self, status: int, streamed: bool
+    ) -> None:
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from pydantic_ai.models.instrumented import InstrumentationSettings
+
+        from services.ai.model_factory import get_chat_model
+
+        fragment = "sk-proj-****wxyz"
+
+        def reject(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                status,
+                json={
+                    "error": {
+                        "message": f"Incorrect API key provided: {fragment}.",
+                        "type": "invalid_request_error",
+                        "code": "invalid_api_key",
+                    }
+                },
+            )
+
+        exporter = InMemorySpanExporter()
+        tracer_provider = TracerProvider()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-key",
+        )
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(reject)) as client:
+            with (
+                patch("services.ai.model_factory.get_settings", return_value=settings),
+                patch.object(models, "ALLOW_MODEL_REQUESTS", True),
+                patch.object(
+                    Agent,
+                    "_instrument_default",
+                    InstrumentationSettings(tracer_provider=tracer_provider),
+                ),
+            ):
+                agent = Agent(get_chat_model(client))
+                with pytest.raises(ModelHTTPError) as error:
+                    if streamed:
+                        async with agent.run_stream("Hello") as result:
+                            await result.get_output()
+                    else:
+                        await agent.run("Hello")
+
+        assert error.value.status_code == status
+        assert error.value.provider_error_code == "invalid_api_key"
+        assert fragment not in str(error.value)
+        spans = exporter.get_finished_spans()
+        assert spans
+        exported = "".join(span.to_json() for span in spans)
+        assert "invalid_api_key" in exported or str(status) in exported
+        assert fragment not in exported
+
+    @pytest.mark.asyncio
+    async def test_openai_non_auth_errors_keep_provider_message(self) -> None:
+        from services.ai.model_factory import get_chat_model
+
+        def fail(_request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                400, json={"error": {"message": "Unsupported reasoning effort."}}
+            )
+
+        settings = Settings(
+            SECRET_KEY="test",
+            CHAT_PROVIDER_OVERRIDE="openai",
+            OPENAI_API_KEY="test-key",
+        )
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(fail)) as client:
+            with (
+                patch("services.ai.model_factory.get_settings", return_value=settings),
+                patch.object(models, "ALLOW_MODEL_REQUESTS", True),
+            ):
+                with pytest.raises(ModelHTTPError) as error:
+                    await Agent(get_chat_model(client)).run("Hello")
+
+        assert "Unsupported reasoning effort." in str(error.value)
 
     def test_openai_server_error_is_logged_with_provider_message(
         self, caplog: pytest.LogCaptureFixture

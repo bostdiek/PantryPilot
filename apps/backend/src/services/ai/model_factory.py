@@ -18,10 +18,13 @@ Usage:
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic_ai.models import Model
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.google import GoogleModel
 from pydantic_ai.models.openai import (
     OpenAIChatModel,
@@ -29,6 +32,7 @@ from pydantic_ai.models.openai import (
     OpenAIResponsesModel,
     OpenAIResponsesModelSettings,
 )
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.google import GoogleProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
@@ -49,6 +53,9 @@ REASONING_MODELS = {
 
 if TYPE_CHECKING:
     from httpx2 import AsyncClient
+    from pydantic_ai import RunContext
+    from pydantic_ai.messages import ModelMessage, ModelResponse
+    from pydantic_ai.settings import ModelSettings
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +64,69 @@ _ChatReasoningEffort = Literal["none", "low", "medium", "high", "xhigh"]
 
 class ChatConfigurationError(ValueError):
     """A chat-specific configuration needs operator attention."""
+
+
+_AUTH_ERROR_STATUSES = (401, 403)
+
+
+def _redacted_auth_error(exc: ModelHTTPError) -> ModelHTTPError | None:
+    """Return a copy of an auth error without the provider's message.
+
+    OpenAI authentication errors echo part of the rejected API key, so the body
+    must not reach logs or exported trace spans.
+    """
+    if exc.status_code not in _AUTH_ERROR_STATUSES:
+        return None
+    return ModelHTTPError(
+        exc.status_code,
+        exc.model_name,
+        body=None,
+        provider_error_code=exc.provider_error_code,
+        provider_error_type=exc.provider_error_type,
+    )
+
+
+class _RedactingOpenAIModel(WrapperModel):
+    """Redact OpenAI auth errors before instrumentation records them."""
+
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        redacted = None
+        try:
+            return await super().request(
+                messages, model_settings, model_request_parameters
+            )
+        except ModelHTTPError as exc:
+            redacted = _redacted_auth_error(exc)
+            if redacted is None:
+                raise
+        # Raised outside the except block so the original isn't chained.
+        raise redacted
+
+    @asynccontextmanager
+    async def request_stream(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+        run_context: RunContext[Any] | None = None,
+    ) -> AsyncIterator[StreamedResponse]:
+        redacted = None
+        try:
+            async with super().request_stream(
+                messages, model_settings, model_request_parameters, run_context
+            ) as response_stream:
+                yield response_stream
+                return
+        except ModelHTTPError as exc:
+            redacted = _redacted_auth_error(exc)
+            if redacted is None:
+                raise
+        raise redacted
 
 
 def _resolve_chat_model_details(
@@ -210,8 +280,8 @@ def get_chat_model(http_client: AsyncClient | None = None) -> Model:
             model_name,
             reasoning_effort,
         )
-        return OpenAIResponsesModel(
-            model_name, provider=provider, settings=model_settings
+        return _RedactingOpenAIModel(
+            OpenAIResponsesModel(model_name, provider=provider, settings=model_settings)
         )
 
     if provider_name == "azure_openai":
