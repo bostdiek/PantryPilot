@@ -68,6 +68,18 @@ param braveSearchApiKey string = ''
 @secure()
 param geminiApiKey string = ''
 
+@description('Enable direct OpenAI for chat only.')
+param isDirectOpenAIChatEnabled bool
+
+@description('Whether a direct OpenAI API key is supplied. Keeps the secret reference during rollback.')
+param hasDirectOpenAIApiKey bool = false
+
+@description('Direct OpenAI chat model.')
+param openAIChatModel string
+
+@description('Reasoning effort for direct OpenAI chat.')
+param openAIChatReasoningEffort 'none' | 'low' | 'medium' | 'high' | 'xhigh'
+
 @description('Azure OpenAI endpoint URL (optional - set when using Azure OpenAI)')
 param azureOpenAIEndpoint string = ''
 
@@ -222,6 +234,17 @@ resource backendApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
                   identity: 'system'
                 }
               ],
+          // Keep the secret while a key is supplied, even when chat is disabled: Container Apps
+          // cannot delete a secret still referenced by the active revision.
+          isDirectOpenAIChatEnabled || hasDirectOpenAIApiKey
+            ? [
+                {
+                  name: 'openai-api-key'
+                  keyVaultUrl: '${keyVaultUri}secrets/openAIApiKey'
+                  identity: 'system'
+                }
+              ]
+            : [],
           // Optional Brave Search API key for web search
           empty(braveSearchApiKey)
             ? []
@@ -360,6 +383,26 @@ resource backendApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
                     secretRef: 'gemini-api-key' // pragma: allowlist secret
                   }
                 ],
+            isDirectOpenAIChatEnabled
+              ? [
+                  {
+                    name: 'CHAT_PROVIDER_OVERRIDE'
+                    value: 'openai'
+                  }
+                  {
+                    name: 'OPENAI_API_KEY'
+                    secretRef: 'openai-api-key' // pragma: allowlist secret
+                  }
+                  {
+                    name: 'OPENAI_CHAT_MODEL'
+                    value: openAIChatModel
+                  }
+                  {
+                    name: 'OPENAI_CHAT_REASONING_EFFORT'
+                    value: openAIChatReasoningEffort
+                  }
+                ]
+              : [],
             // Optional Brave Search API key for web search
             empty(braveSearchApiKey)
               ? []

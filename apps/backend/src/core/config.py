@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # AI / LLM Provider Configuration (model-agnostic)
     # LLM_PROVIDER: "gemini" or "azure_openai" - selects which provider to use
     LLM_PROVIDER: Literal["gemini", "azure_openai"] = "gemini"
+    # Optional direct OpenAI override for Nibble chat only.
+    CHAT_PROVIDER_OVERRIDE: Literal["openai"] | None = None
+    OPENAI_CHAT_MODEL: str = "gpt-6-luna"
+    OPENAI_CHAT_REASONING_EFFORT: Literal["none", "low", "medium", "high", "xhigh"] = (
+        "low"
+    )
+    OPENAI_API_KEY: str | None = None
 
     # Model names - generic names that apply to either provider
     # These are used by the model factory to select the appropriate model
@@ -96,6 +103,36 @@ class Settings(BaseSettings):
     ENABLE_OBSERVABILITY: bool = False
     APPLICATIONINSIGHTS_CONNECTION_STRING: str | None = None
     OTEL_SERVICE_NAME: str = "pantrypilot-backend"
+
+    @field_validator("CHAT_PROVIDER_OVERRIDE", mode="before")
+    @classmethod
+    def normalize_chat_provider_override(cls, v: object) -> object:
+        """Treat an empty or whitespace-only override as disabled."""
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
+
+    @field_validator("OPENAI_CHAT_REASONING_EFFORT", mode="before")
+    @classmethod
+    def normalize_openai_chat_reasoning_effort(
+        cls, v: object, info: ValidationInfo
+    ) -> object:
+        """Default a blank effort, and ignore an invalid one while chat is off.
+
+        An invalid value is still rejected when direct OpenAI chat is enabled,
+        but it must not stop the backend from starting after a rollback.
+        """
+        if isinstance(v, str):
+            v = v.strip().lower() or "low"
+        if info.data.get("CHAT_PROVIDER_OVERRIDE") != "openai" and v not in (
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        ):
+            return "low"
+        return v
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

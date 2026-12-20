@@ -22,6 +22,8 @@ services:
   backend:
     build:
       target: development # Use development stage of Dockerfile
+      args:
+        - UV_DEFAULT_INDEX
     ports:
       - "8000:8000" # Expose backend port for direct access
     volumes:
@@ -36,7 +38,7 @@ services:
       # Allow overriding for LAN/mobile testing (e.g. make dev-lan-docker)
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-    command: uv run fastapi dev src/main.py --host 0.0.0.0 --port 8000
+    command: ["sh", "/app/scripts/dev-entrypoint.sh"]
     # Override health check for faster development cycles
     healthcheck:
       interval: 15s
@@ -48,6 +50,8 @@ services:
   frontend:
     build:
       target: development # Use development stage of Dockerfile
+      args:
+        - NPM_CONFIG_REGISTRY
     ports:
       - "5173:5173" # Expose Vite dev server port
     volumes:

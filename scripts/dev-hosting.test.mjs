@@ -14,6 +14,7 @@ import {
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
+
 const environmentId =
   "/subscriptions/test/resourceGroups/rg-pantrypilot-dev/providers/Microsoft.App/managedEnvironments/pantrypilot-env-dev-abc123";
 const certificateId = `${environmentId}/managedCertificates/dev-api`;
@@ -313,5 +314,42 @@ test("dev parameters require a live snapshot and build wires both custom origins
     dev.indexOf("node scripts/dev-hosting.mjs health") >
       dev.indexOf("uses: Azure/static-web-apps-deploy@v1"),
     "HTTPS readiness must be checked after deploying the frontend",
+  );
+});
+
+test("dev deployment validates direct chat configuration before migrations", () => {
+  const workflow = read(".github/workflows/deploy-dev.yml");
+  assert.match(workflow, /run: bash scripts\/validate-chat-provider\.sh/);
+  assert.ok(
+    workflow.indexOf("name: Validate direct OpenAI chat configuration") <
+      workflow.indexOf("  run-migrations:"),
+  );
+
+  const script = new URL("scripts/validate-chat-provider.sh", root);
+  for (const [override, key, effort, expectedStatus] of [
+    ["", "", "low", 0],
+    ["", "", "invalid", 0],
+    ["openai", "test-key", "low", 0],
+    ["openai", "test-key", "xhigh", 0],
+    ["openai", "test-key", "invalid", 1],
+    ["openai", "", "low", 1],
+    ["openai", "  ", "low", 1],
+    ["other", "test-key", "low", 1],
+  ]) {
+    const result = spawnSync("bash", [script.pathname], {
+      env: {
+        ...process.env,
+        CHAT_PROVIDER_OVERRIDE: override,
+        OPENAI_API_KEY: key,
+        OPENAI_CHAT_REASONING_EFFORT: effort,
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, expectedStatus, result.stderr);
+  }
+
+  assert.match(
+    read("docker-compose.dev.yml"),
+    /command: \["sh", "\/app\/scripts\/dev-entrypoint\.sh"\]/,
   );
 });
