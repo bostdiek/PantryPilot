@@ -71,6 +71,10 @@ describe('HomePage', () => {
 
     expect(screen.getAllByText('0')[0]).toBeInTheDocument();
     expect(screen.getByText('Recipes')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '0 Recipes' })).toHaveAttribute(
+      'href',
+      '/recipes'
+    );
   });
 
   test('renders the weekly plan count section', () => {
@@ -81,6 +85,10 @@ describe('HomePage', () => {
     );
 
     expect(screen.getByText('This Week')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '0 This Week' })).toHaveAttribute(
+      'href',
+      '/meal-plan'
+    );
   });
 
   test("renders today's meals section", () => {
