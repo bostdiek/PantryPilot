@@ -86,47 +86,78 @@ const HomePage: React.FC = () => {
 
       <Grid columns={2} gap={6} className="mb-6">
         {/* Recipe Stats Card */}
-        <Card variant="elevated" className="h-full">
-          {recipesLoading ? (
-            <div className="flex h-32 items-center justify-center">
-              <div className="border-primary-500 h-8 w-8 animate-spin rounded-full border-4 border-t-transparent"></div>
-            </div>
-          ) : (
-            <div className="flex items-center p-2">
-              <div className="mr-4 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-700">
-                <Icon svg={KitchenIcon} className="h-6 w-6" />
+        <Link
+          to="/recipes"
+          aria-label={`${recipes.length} Recipes`}
+          className="focus-visible:ring-primary-500 h-full rounded-lg focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+        >
+          <Card
+            variant="elevated"
+            className="hover:border-primary-300 hover:shadow-card-hover h-full transition-all"
+          >
+            {recipesLoading ? (
+              <div className="flex h-32 items-center justify-center">
+                <div className="border-primary-500 h-8 w-8 animate-spin rounded-full border-4 border-t-transparent"></div>
               </div>
-              <div>
-                <div className="text-3xl font-bold">{recipes.length}</div>
-                <div className="text-gray-600">Recipes</div>
+            ) : (
+              <div className="flex items-center p-2">
+                <div className="mr-4 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-700">
+                  <Icon svg={KitchenIcon} className="h-6 w-6" />
+                </div>
+                <div>
+                  <div className="text-3xl font-bold">{recipes.length}</div>
+                  <div className="text-gray-600">Recipes</div>
+                </div>
+                <Icon
+                  svg={ChevronRightIcon}
+                  className="ml-auto h-5 w-5 text-gray-400"
+                />
               </div>
-            </div>
-          )}
-        </Card>
+            )}
+          </Card>
+        </Link>
 
         {/* Weekly Plan Card */}
-        <Card variant="elevated" className="h-full">
-          {mealPlanLoading ? (
-            <div className="flex h-32 items-center justify-center">
-              <div className="border-primary-500 h-8 w-8 animate-spin rounded-full border-4 border-t-transparent"></div>
-            </div>
-          ) : (
-            <div className="flex items-center p-2">
-              <div className="mr-4 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-700">
-                <Icon svg={CalendarIcon} className="h-6 w-6" />
+        <Link
+          to="/meal-plan"
+          aria-label={`${
+            currentWeek?.days.reduce(
+              (sum, d) => sum + (d.entries?.length || 0),
+              0
+            ) || 0
+          } This Week`}
+          className="focus-visible:ring-primary-500 h-full rounded-lg focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+        >
+          <Card
+            variant="elevated"
+            className="hover:border-primary-300 hover:shadow-card-hover h-full transition-all"
+          >
+            {mealPlanLoading ? (
+              <div className="flex h-32 items-center justify-center">
+                <div className="border-primary-500 h-8 w-8 animate-spin rounded-full border-4 border-t-transparent"></div>
               </div>
-              <div>
-                <div className="text-3xl font-bold">
-                  {currentWeek?.days.reduce(
-                    (sum, d) => sum + (d.entries?.length || 0),
-                    0
-                  ) || 0}
+            ) : (
+              <div className="flex items-center p-2">
+                <div className="mr-4 flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-700">
+                  <Icon svg={CalendarIcon} className="h-6 w-6" />
                 </div>
-                <div className="text-gray-600">This Week</div>
+                <div>
+                  <div className="text-3xl font-bold">
+                    {currentWeek?.days.reduce(
+                      (sum, d) => sum + (d.entries?.length || 0),
+                      0
+                    ) || 0}
+                  </div>
+                  <div className="text-gray-600">This Week</div>
+                </div>
+                <Icon
+                  svg={ChevronRightIcon}
+                  className="ml-auto h-5 w-5 text-gray-400"
+                />
               </div>
-            </div>
-          )}
-        </Card>
+            )}
+          </Card>
+        </Link>
       </Grid>
 
       {/* Today's Meals Section */}
