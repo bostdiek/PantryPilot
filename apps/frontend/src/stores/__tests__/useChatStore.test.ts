@@ -332,6 +332,21 @@ describe('useChatStore', () => {
     expect(messages[3].streamError).toBe('Retry failure');
   });
 
+  test('requests creation authorization only until the server confirms the chat', async () => {
+    const mocks = await getMocks();
+    mocks.streamChatMessage.mockImplementation(
+      async (_id, _text, callbacks: ChatStreamCallbacks) => {
+        callbacks.onDelta?.('Answer', 'server-reply');
+        callbacks.onDone?.();
+      }
+    );
+    await useChatStore.getState().createConversation('Chat');
+    await useChatStore.getState().sendMessage('First');
+    await useChatStore.getState().sendMessage('Second');
+    expect(mocks.streamChatMessage.mock.calls[0][6]).toBe(true);
+    expect(mocks.streamChatMessage.mock.calls[1][6]).toBe(false);
+  });
+
   test('keeps indistinguishable failed retries as separate local turns', async () => {
     const mocks = await getMocks();
     const createdAt = '2026-01-01T00:00:00Z';

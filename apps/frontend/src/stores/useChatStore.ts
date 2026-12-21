@@ -1870,6 +1870,15 @@ export const useChatStore = create<ChatState>()(
         const conversation = get().conversations.find(
           (c) => c.id === conversationId
         );
+        const confirmConversation = () => {
+          set((state) => ({
+            conversations: state.conversations.map((item) =>
+              item.id === conversationId && item.isLocalOnly
+                ? { ...item, isLocalOnly: false }
+                : item
+            ),
+          }));
+        };
         await streamChatMessage(
           conversationId,
           trimmed,
@@ -1880,6 +1889,7 @@ export const useChatStore = create<ChatState>()(
               if (messageId && !serverMessageId) {
                 serverMessageId = messageId;
               }
+              if (messageId) confirmConversation();
               set((state) => {
                 const messages =
                   state.messagesByConversationId[conversationId] ?? [];
@@ -1919,6 +1929,7 @@ export const useChatStore = create<ChatState>()(
               if (messageId && !serverMessageId) {
                 serverMessageId = messageId;
               }
+              if (messageId) confirmConversation();
               set((state) => {
                 const messages =
                   state.messagesByConversationId[conversationId] ?? [];
@@ -1947,6 +1958,7 @@ export const useChatStore = create<ChatState>()(
             onComplete: (messageId) => {
               if (isStreamInactive()) return;
               if (messageId) serverMessageId = messageId;
+              if (messageId) confirmConversation();
               if (!streamCompleted && !streamErrored && !streamCancelled) {
                 streamCompleted = true;
                 emitProductTelemetryEvent(
@@ -2010,6 +2022,7 @@ export const useChatStore = create<ChatState>()(
 
             onDone: () => {
               if (isStreamInactive()) return;
+              confirmConversation();
               if (!streamCompleted && !streamErrored && !streamCancelled) {
                 streamCompleted = true;
                 emitProductTelemetryEvent(

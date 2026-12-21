@@ -223,6 +223,7 @@ class ConversationGenerator:
         persona_name: str,
         message: str,
         conversation_id: str | None = None,
+        create_conversation: bool = False,
     ) -> ConversationResult:
         """Send a chat message with retry logic for rate limiting.
 
@@ -231,13 +232,14 @@ class ConversationGenerator:
             persona_name: Name of the persona
             message: User message to send
             conversation_id: Optional conversation ID (creates new if None)
+            create_conversation: Whether an explicitly provided ID is new
 
         Returns:
             ConversationResult with response data
         """
         for attempt in range(MAX_RETRIES):
             result = await self.send_chat_message(
-                client, persona_name, message, conversation_id
+                client, persona_name, message, conversation_id, create_conversation
             )
 
             # Check if we got a 429 error
@@ -269,6 +271,7 @@ class ConversationGenerator:
         persona_name: str,
         message: str,
         conversation_id: str | None = None,
+        create_conversation: bool = False,
     ) -> ConversationResult:
         """Send a chat message and collect the streaming response.
 
@@ -277,6 +280,7 @@ class ConversationGenerator:
             persona_name: Name of the persona
             message: User message to send
             conversation_id: Optional conversation ID (creates new if None)
+            create_conversation: Whether an explicitly provided ID is new
 
         Returns:
             ConversationResult with response data
@@ -295,11 +299,35 @@ class ConversationGenerator:
         start_time = time.time()
 
         try:
+            payload = {"content": message}
+            if conversation_id is None or create_conversation:
+                authorization_response = await client.post(
+                    f"{self.api_base_url}/api/v1/chat/conversations/{conv_id}/creation-authorization",
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=self.timeout,
+                )
+                if authorization_response.status_code != 200:
+                    return ConversationResult(
+                        persona=persona_name,
+                        conversation_id=conv_id,
+                        query=message,
+                        response_text="",
+                        error=(
+                            f"HTTP {authorization_response.status_code}: "
+                            f"{authorization_response.text}"
+                        ),
+                        duration_seconds=time.time() - start_time,
+                    )
+                authorization = authorization_response.json()["creation_authorization"]
+                if not isinstance(authorization, str) or not authorization:
+                    raise ValueError("Invalid conversation creation authorization")
+                payload["creation_authorization"] = authorization
+
             # Send streaming request
             async with client.stream(
                 "POST",
                 f"{self.api_base_url}/api/v1/chat/conversations/{conv_id}/messages/stream",
-                json={"content": message},
+                json=payload,
                 headers={"Authorization": f"Bearer {token}"},
                 timeout=self.timeout,
             ) as response:
@@ -504,6 +532,7 @@ class ConversationGenerator:
                     persona_name,
                     query,
                     conversation_id=conversation_id,
+                    create_conversation=turn_idx == 0,
                 )
                 conversation_results.append(result)
 
