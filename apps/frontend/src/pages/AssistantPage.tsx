@@ -62,6 +62,7 @@ export default function AssistantPage() {
   const announcedFailure = useRef<{
     conversationId: string;
     messageId: string;
+    lastMessageId: string | undefined;
   } | null>(null);
   const lastDisplayedConversationId = useRef<string | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
@@ -288,14 +289,22 @@ export default function AssistantPage() {
       ) {
         return;
       }
-      const last =
-        state.messagesByConversationId[displayedConversationId]?.at(-1);
-      if (!last?.streamError) return;
+      const previousMessages =
+        previousState.messagesByConversationId[displayedConversationId] ?? [];
+      const messageIndex = previousMessages.findIndex(
+        (message) => message.id === previousState.streamingMessageId
+      );
+      if (messageIndex < 0) return;
+      const updatedMessages =
+        state.messagesByConversationId[displayedConversationId] ?? [];
+      const failedMessage = updatedMessages[messageIndex];
+      if (!failedMessage?.streamError) return;
       announcedFailure.current = {
         conversationId: displayedConversationId,
-        messageId: last.id,
+        messageId: failedMessage.id,
+        lastMessageId: updatedMessages.at(-1)?.id,
       };
-      setAnnouncement(`Nibble: ${last.streamError}`);
+      setAnnouncement(`Nibble: ${failedMessage.streamError}`);
     });
   }, [displayedConversationId]);
 
@@ -309,6 +318,7 @@ export default function AssistantPage() {
       displayedConversationId &&
       streamingConversationId === displayedConversationId
     ) {
+      announcedFailure.current = null;
       lastAnnouncedMessageId.current = null;
       setAnnouncement('Nibble is typing.');
       return;
@@ -318,13 +328,20 @@ export default function AssistantPage() {
       return;
     }
 
+    if (
+      announcedFailure.current?.conversationId === displayedConversationId &&
+      announcedFailure.current.lastMessageId === lastMessage.id &&
+      messages.some(
+        (message) =>
+          message.id === announcedFailure.current?.messageId &&
+          message.streamError
+      )
+    ) {
+      return;
+    }
+
     if (lastMessage.streamError) {
-      if (
-        announcedFailure.current?.conversationId !== displayedConversationId ||
-        announcedFailure.current.messageId !== lastMessage.id
-      ) {
-        setAnnouncement('');
-      }
+      setAnnouncement('');
       return;
     }
 
@@ -345,6 +362,7 @@ export default function AssistantPage() {
   }, [
     hasHydrated,
     lastMessage,
+    messages,
     displayedConversationId,
     streamingConversationId,
   ]);

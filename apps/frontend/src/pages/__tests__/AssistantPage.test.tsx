@@ -194,6 +194,7 @@ describe('AssistantPage', () => {
       useChatStore.setState({
         isStreaming: true,
         streamingConversationId: 'c1',
+        streamingMessageId: reply.id,
         messagesByConversationId: {
           c1: [{ ...reply, isStreaming: true }],
           c2: [],
@@ -202,6 +203,7 @@ describe('AssistantPage', () => {
       useChatStore.setState({
         isStreaming: false,
         streamingConversationId: null,
+        streamingMessageId: null,
         messagesByConversationId: {
           c1: [{ ...reply, streamError: 'The reply failed.' }],
           c2: [],
@@ -224,6 +226,60 @@ describe('AssistantPage', () => {
     expect(screen.getByText('The reply failed.')).toBeInTheDocument();
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('announces a failed streaming reply followed by a local message', () => {
+    const now = new Date().toISOString();
+    const reply = {
+      id: 'local-reply',
+      conversationId: 'c1',
+      role: 'assistant' as const,
+      createdAt: now,
+      isStreaming: true,
+    };
+    const followUp = {
+      id: 'follow-up',
+      conversationId: 'c1',
+      role: 'assistant' as const,
+      content: 'Meal accepted.',
+      createdAt: now,
+    };
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'One', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      isStreaming: true,
+      streamingConversationId: 'c1',
+      streamingMessageId: reply.id,
+      messagesByConversationId: { c1: [reply, followUp] },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    const { unmount } = renderAssistant();
+    act(() =>
+      useChatStore.setState({
+        isStreaming: false,
+        streamingConversationId: null,
+        streamingMessageId: null,
+        messagesByConversationId: {
+          c1: [
+            {
+              ...reply,
+              id: 'server-reply',
+              isStreaming: false,
+              streamError: 'The reply failed.',
+            },
+            followUp,
+          ],
+        },
+      })
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Nibble: The reply failed.'
+    );
+    unmount();
+    renderAssistant();
+    expect(screen.getByRole('status')).not.toHaveTextContent('reply failed');
   });
 
   test('clears the pending announcement after switching or cancelling an empty reply', () => {
