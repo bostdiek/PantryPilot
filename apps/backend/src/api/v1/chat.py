@@ -45,7 +45,7 @@ from core.ratelimit import check_rate_limit
 from crud.user_preferences import UserPreferencesCRUD
 from dependencies.auth import check_resource_access, get_current_user
 from dependencies.db import get_db
-from models.chat_conversations import ChatConversation
+from models.chat_conversations import ChatConversation, DeletedChatConversation
 from models.chat_messages import ChatMessage
 from models.chat_pending_actions import ChatPendingAction
 from models.chat_tool_calls import ChatToolCall
@@ -857,6 +857,7 @@ async def delete_conversation(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
     """Delete a conversation and all its messages via cascade delete."""
+    await _lock_chat_owner(db, current_user.id)
     # Verify conversation exists and belongs to user
     query = select(ChatConversation).where(
         ChatConversation.id == conversation_id,
@@ -865,7 +866,16 @@ async def delete_conversation(
     result = await db.execute(query)
     conversation = result.scalars().one_or_none()
 
+    deleted = await db.get(DeletedChatConversation, (current_user.id, conversation_id))
+    if deleted is None:
+        db.add(
+            DeletedChatConversation(
+                user_id=current_user.id,
+                conversation_id=conversation_id,
+            )
+        )
     if conversation is None:
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Conversation not found",
@@ -1243,6 +1253,11 @@ def _generate_conversation_title() -> str:
     return now.strftime("Chat started %b %d, %Y at %I:%M %p")
 
 
+async def _lock_chat_owner(db: AsyncSession, user_id: UUID) -> None:
+    """Serialize creation and deletion, including requests for absent IDs."""
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
 async def _get_or_create_conversation(
     db: AsyncSession,
     *,
@@ -1250,6 +1265,12 @@ async def _get_or_create_conversation(
     current_user: User,
     title: str | None = None,
 ) -> ChatConversation:
+    await _lock_chat_owner(db, current_user.id)
+    if await db.get(DeletedChatConversation, (current_user.id, conversation_id)):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
     result = await db.execute(
         select(ChatConversation).where(ChatConversation.id == conversation_id)
     )

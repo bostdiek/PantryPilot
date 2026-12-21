@@ -1450,6 +1450,44 @@ describe('AssistantPage', () => {
     ).toBeInTheDocument();
   });
 
+  test('disables loading older messages while the displayed reply is streaming', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'Chat', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            isStreaming: true,
+          },
+        ],
+      },
+      hasPreviousMessagesByConversationId: { c1: true },
+      streamingConversationId: 'c1',
+      isStreaming: true,
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(
+      screen.getByRole('button', { name: 'Load older messages' })
+    ).toBeDisabled();
+    act(() =>
+      useChatStore.setState({
+        streamingConversationId: null,
+        isStreaming: false,
+      })
+    );
+    expect(
+      screen.getByRole('button', { name: 'Load older messages' })
+    ).toBeEnabled();
+  });
+
   test('hides "Load older messages" button when has_more is false', () => {
     vi.spyOn(useChatStore.getState(), 'loadConversations').mockResolvedValue(
       undefined

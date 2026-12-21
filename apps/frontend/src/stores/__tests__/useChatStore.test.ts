@@ -214,6 +214,140 @@ describe('useChatStore', () => {
     expect(messages[3].streamError).toBe('failure 2');
   });
 
+  test.each(['error', 'cancel'])(
+    'does not attach an earlier unsaved failure to a repeated %s turn',
+    async (outcome) => {
+      const mocks = await getMocks();
+      const createdAt = '2026-01-01T00:00:00Z';
+      const firstUser = {
+        id: 'local-user',
+        conversationId: 'c',
+        role: 'user' as const,
+        content: 'repeat',
+        createdAt,
+      };
+      const firstReply = {
+        id: 'local-reply',
+        conversationId: 'c',
+        role: 'assistant' as const,
+        streamError: 'Offline',
+        createdAt,
+      };
+      useChatStore.setState({
+        conversations: [
+          { id: 'c', title: 'Chat', createdAt, lastMessageAt: createdAt },
+        ],
+        activeConversationId: 'c',
+        messagesByConversationId: { c: [firstUser, firstReply] },
+        terminalHistoryByConversationId: {
+          c: [{ user: firstUser, assistant: firstReply }],
+        },
+      });
+      mocks.streamChatMessage.mockImplementation(
+        async (_id, _text, callbacks: ChatStreamCallbacks) => {
+          callbacks.onDelta?.('Partial retry', 'retry-reply');
+          if (outcome === 'error')
+            callbacks.onError?.('failed', 'Retry failed');
+          else useChatStore.getState().cancelPendingAssistantReply();
+        }
+      );
+      await useChatStore.getState().sendMessage('repeat');
+      mocks.fetchMessages.mockResolvedValue({
+        messages: [
+          {
+            id: 'retry-user',
+            role: 'user',
+            content_blocks: [{ type: 'text', text: 'repeat' }],
+            created_at: createdAt,
+          },
+          {
+            id: 'retry-reply',
+            role: 'assistant',
+            content_blocks: [],
+            created_at: createdAt,
+          },
+        ],
+        has_more: false,
+      });
+      await useChatStore.getState().loadMessages('c');
+      const messages = useChatStore.getState().messagesByConversationId.c;
+      expect(messages.map((message) => message.id)).toEqual([
+        'local-user',
+        'local-reply',
+        'retry-user',
+        'retry-reply',
+      ]);
+      expect(messages[1].streamError).toBe('Offline');
+      expect(messages[3].blocks).toEqual([
+        { type: 'text', text: 'Partial retry' },
+      ]);
+      if (outcome === 'error')
+        expect(messages[3].streamError).toBe('Retry failed');
+    }
+  );
+
+  test('keeps indistinguishable failed retries as separate local turns', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const firstUser = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'repeat',
+      createdAt,
+    };
+    const firstReply = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      streamError: 'Offline',
+      createdAt,
+    };
+    useChatStore.setState({
+      conversations: [
+        { id: 'c', title: 'Chat', createdAt, lastMessageAt: createdAt },
+      ],
+      activeConversationId: 'c',
+      messagesByConversationId: { c: [firstUser, firstReply] },
+      terminalHistoryByConversationId: {
+        c: [{ user: firstUser, assistant: firstReply }],
+      },
+    });
+    mocks.streamChatMessage.mockImplementation(
+      async (_id, _text, callbacks: ChatStreamCallbacks) => {
+        callbacks.onError?.('failed', 'Retry failed');
+      }
+    );
+    await useChatStore.getState().sendMessage('repeat');
+    mocks.fetchMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'saved-user',
+          role: 'user',
+          content_blocks: [{ type: 'text', text: 'repeat' }],
+          created_at: createdAt,
+        },
+        {
+          id: 'saved-reply',
+          role: 'assistant',
+          content_blocks: [],
+          created_at: createdAt,
+        },
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(
+      messages.find((message) => message.id === 'saved-reply')?.streamError
+    ).toBeUndefined();
+    expect(
+      messages
+        .filter((message) => message.streamError)
+        .map((message) => message.streamError)
+    ).toEqual(['Offline', 'Retry failed']);
+  });
+
   test('uses the last server-backed message as an anchor after a local follow-up', async () => {
     const mocks = await getMocks();
     const createdAt = '2026-01-01T00:00:00Z';
@@ -3658,8 +3792,18 @@ describe('useChatStore', () => {
           'recipe-1': 'recipe-current',
         },
         messagesByConversationId: {
-          'recipe-current': [],
+          'recipe-current': [
+            {
+              id: 'private',
+              conversationId: 'recipe-current',
+              role: 'user',
+              content: 'Private',
+              createdAt: '2026-09-29T10:00:00Z',
+            },
+          ],
         },
+        hasPreviousMessagesByConversationId: { 'recipe-current': true },
+        oldestServerMessageIdByConversationId: { 'recipe-current': 'private' },
       });
     });
     mocks.deleteConversation.mockResolvedValue(undefined);
@@ -3672,6 +3816,15 @@ describe('useChatStore', () => {
     expect(result.current.activeConversationId).toBeNull();
     expect(result.current.activeRecipeConversationIds).toEqual({});
     expect(result.current.conversations).toEqual([]);
+    expect(
+      result.current.messagesByConversationId['recipe-current']
+    ).toBeUndefined();
+    expect(
+      result.current.hasPreviousMessagesByConversationId['recipe-current']
+    ).toBeUndefined();
+    expect(
+      result.current.oldestServerMessageIdByConversationId['recipe-current']
+    ).toBeUndefined();
     expect(result.current.error).toBe(
       'The conversation was deleted, but recipe conversations could not be refreshed. Return to the recipe and try again.'
     );

@@ -150,6 +150,9 @@ class _LookupDb:
     async def execute(self, _stmt: object) -> _LookupResult:
         return _LookupResult(self.value)
 
+    async def get(self, _model: object, _key: object) -> None:
+        return None
+
     def add(self, obj: object) -> None:
         self.added.append(obj)
 

@@ -121,6 +121,9 @@ class _FakeSession:
     async def execute(self, _stmt):  # Always empty result
         return _FakeResult()
 
+    async def get(self, _model, _key):
+        return None
+
     async def commit(self):  # pragma: no cover - no-op
         return None
 

@@ -984,6 +984,12 @@ async def test_delete_conversation_success() -> None:
             # Return the conversation to be deleted
             return _ExecuteResult(single=conv)
 
+        async def get(self, model, key):
+            return None
+
+        def add(self, obj):
+            pass
+
         async def delete(self, obj):
             self.deleted_objects.append(obj)
 
@@ -1028,6 +1034,15 @@ async def test_delete_conversation_not_found() -> None:
             # Conversation not found
             return _ExecuteResult(single=None)
 
+        async def get(self, model, key):
+            return None
+
+        def add(self, obj):
+            pass
+
+        async def commit(self):
+            pass
+
     db = _NotFoundDbSession()
 
     async def _override_get_db():
@@ -1065,6 +1080,15 @@ async def test_delete_conversation_wrong_user() -> None:
         async def execute(self, stmt):
             # Query filters by both conversation_id and user_id, so returns None
             return _ExecuteResult(single=None)
+
+        async def get(self, model, key):
+            return None
+
+        def add(self, obj):
+            pass
+
+        async def commit(self):
+            pass
 
     db = _WrongUserDbSession()
 

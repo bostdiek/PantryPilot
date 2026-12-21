@@ -63,6 +63,7 @@ export interface TerminalHistoryState {
   serverUserId?: string;
   serverAssistantId?: string;
   nextServerAssistantId?: string;
+  ambiguous?: boolean;
 }
 
 export interface ChatState {
@@ -403,6 +404,7 @@ function mergeTerminalHistory(
       ? userIndex
       : server.findIndex(
           (message, index) =>
+            !terminal.ambiguous &&
             index > anchorIndex &&
             index < nextUserIndex &&
             (!terminal.nextServerAssistantId || nextAssistantIndex !== -1) &&
@@ -418,9 +420,11 @@ function mergeTerminalHistory(
     const position =
       anchorIndex !== -1
         ? anchorIndex + 1
-        : insertAt === -1
-          ? server.length
-          : insertAt;
+        : nextAssistantIndex !== -1
+          ? nextUserIndex
+          : insertAt === -1
+            ? server.length
+            : insertAt;
     return {
       terminal,
       messages: [
@@ -1423,6 +1427,14 @@ export const useChatStore = create<ChatState>()(
               state.pendingHistoryByConversationId;
             const { [id]: _terminal, ...terminalHistoryByConversationId } =
               state.terminalHistoryByConversationId;
+            const { [id]: _messages, ...messagesByConversationId } =
+              state.messagesByConversationId;
+            const {
+              [id]: _pagination,
+              ...hasPreviousMessagesByConversationId
+            } = state.hasPreviousMessagesByConversationId;
+            const { [id]: _cursor, ...oldestServerMessageIdByConversationId } =
+              state.oldestServerMessageIdByConversationId;
             const activeRecipeConversationIds = {
               ...state.activeRecipeConversationIds,
             };
@@ -1438,6 +1450,9 @@ export const useChatStore = create<ChatState>()(
             return {
               pendingHistoryByConversationId,
               terminalHistoryByConversationId,
+              messagesByConversationId,
+              hasPreviousMessagesByConversationId,
+              oldestServerMessageIdByConversationId,
               activeRecipeConversationIds,
               confirmedRecipeConversationIds,
               conversations: deletedRecipeId
@@ -1656,6 +1671,7 @@ export const useChatStore = create<ChatState>()(
           blocks: [],
           createdAt: now,
           isStreaming: true,
+          isLocalOnly: true,
         };
 
         set((state) => {
@@ -1672,6 +1688,22 @@ export const useChatStore = create<ChatState>()(
             pendingHistoryByConversationId: {
               ...state.pendingHistoryByConversationId,
               [conversationId]: null,
+            },
+            terminalHistoryByConversationId: {
+              ...state.terminalHistoryByConversationId,
+              ...(state.terminalHistoryByConversationId[conversationId]
+                ? {
+                    [conversationId]: state.terminalHistoryByConversationId[
+                      conversationId
+                    ].map((terminal) =>
+                      !terminal.serverUserId &&
+                      !terminal.nextServerAssistantId &&
+                      terminal.user.content === trimmed
+                        ? { ...terminal, ambiguous: true }
+                        : terminal
+                    ),
+                  }
+                : {}),
             },
             error: null,
             messagesByConversationId: {
@@ -1721,7 +1753,13 @@ export const useChatStore = create<ChatState>()(
                   const terminalHistory = [
                     ...(state.terminalHistoryByConversationId[conversationId] ??
                       []),
-                  ];
+                  ].map((terminal) =>
+                    targetMessageId &&
+                    !terminal.serverUserId &&
+                    !terminal.nextServerAssistantId
+                      ? { ...terminal, nextServerAssistantId: targetMessageId }
+                      : terminal
+                  );
                   const localAssistant =
                     updatedMessages.find(
                       (message) =>
@@ -1745,6 +1783,12 @@ export const useChatStore = create<ChatState>()(
                         updatedMessages,
                         localUserIndex,
                         terminalHistory
+                      ),
+                      ambiguous: terminalHistory.some(
+                        (terminal) =>
+                          terminal.ambiguous &&
+                          terminal.user.content === localUser.content &&
+                          !terminal.serverUserId
                       ),
                     });
                   }
@@ -1851,6 +1895,7 @@ export const useChatStore = create<ChatState>()(
                     return {
                       ...m,
                       id: messageId || m.id,
+                      isLocalOnly: messageId ? false : m.isLocalOnly,
                       blocks: [textBlock, ...existingNonTextBlocks],
                       isStreaming: true,
                     };
@@ -1880,6 +1925,7 @@ export const useChatStore = create<ChatState>()(
                     return {
                       ...m,
                       id: messageId || m.id,
+                      isLocalOnly: messageId ? false : m.isLocalOnly,
                       blocks: [...(m.blocks ?? []), ...blocks],
                       isStreaming: true,
                     };
@@ -1921,6 +1967,7 @@ export const useChatStore = create<ChatState>()(
                     return {
                       ...m,
                       id: messageId || m.id,
+                      isLocalOnly: messageId ? false : m.isLocalOnly,
                     };
                   }
                   return m;
@@ -2137,8 +2184,19 @@ export const useChatStore = create<ChatState>()(
             const terminalHistory =
               localAssistant && localUser
                 ? [
-                    ...(state.terminalHistoryByConversationId[conversationId] ??
-                      []),
+                    ...(
+                      state.terminalHistoryByConversationId[conversationId] ??
+                      []
+                    ).map((terminal) =>
+                      !localAssistant.isLocalOnly &&
+                      !terminal.serverUserId &&
+                      !terminal.nextServerAssistantId
+                        ? {
+                            ...terminal,
+                            nextServerAssistantId: localAssistant.id,
+                          }
+                        : terminal
+                    ),
                     {
                       user: localUser,
                       assistant: localAssistant,
@@ -2147,6 +2205,15 @@ export const useChatStore = create<ChatState>()(
                         localUserIndex,
                         state.terminalHistoryByConversationId[conversationId] ??
                           []
+                      ),
+                      ambiguous: (
+                        state.terminalHistoryByConversationId[conversationId] ??
+                        []
+                      ).some(
+                        (terminal) =>
+                          terminal.ambiguous &&
+                          terminal.user.content === localUser.content &&
+                          !terminal.serverUserId
                       ),
                     },
                   ]
