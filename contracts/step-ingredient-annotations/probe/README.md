@@ -73,6 +73,6 @@ Both schemas also use `pattern`, `minLength`, and `minItems`. Some strict struct
 
 * There was one sample per candidate with no repeats, so the results say nothing about variance.
 * The harness did not enforce the schema while the model generated its output. With provider strict mode, the stray `]}` in Candidate B would probably not occur. The failure therefore says more about the harness than about the expression shape itself. The diagnostic disagreements on cases 11 and 22 are independent of the parse error.
-* Case 31 (a withheld step that still records a known allocation) was added after the probe and was not sent to either candidate.
+* Cases 31-33 (a withheld step that keeps a known allocation, a split beside another ingredient, and reused fraction and remainder portions) were added after the probe and were not sent to either candidate.
 * The 30 cases are short synthetic fragments from the development set. Nothing here measures the held-out set, which is not registered yet, or real recipes.
 * The Results table uses the draft key from before the owner walkthrough. The rescore table above uses the reviewed expectations and is stored separately in [scores-reviewed-key.json](scores-reviewed-key.json). Both rescores used the probe-time resolvers, so they measure the probe prompts, not the reviewed policy.

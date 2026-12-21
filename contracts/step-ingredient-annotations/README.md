@@ -12,7 +12,7 @@ This folder defines what a step amount reminder is before storage, prompts, vali
 |------|---------|
 | [schemas/snapshot.v1.schema.json](schemas/snapshot.v1.schema.json) | Source snapshot: the only recipe data a model sees |
 | [schemas/output-quantity.v1.schema.json](schemas/output-quantity.v1.schema.json) | Selected model output: amounts plus provenance for each step |
-| [examples/v1.json](examples/v1.json) | 31 development cases with expected portions, step results, and visible rows |
+| [examples/v1.json](examples/v1.json) | 33 development cases with expected portions, step results, and visible rows |
 | [examples/v1-outputs.json](examples/v1-outputs.json) | A valid model output for every case, plus labelled invalid outputs for the validator (#709) |
 | [probe/](probe/README.md) | Feasibility probe record, including the rejected Candidate B schema |
 
@@ -121,12 +121,13 @@ The validator (#709) applies these checks. A schema failure, a step list that do
 
    The operands must come from the text, not only from the model:
 
+   * A `total` basis is invalid when its evidence states an amount, a fraction, a split, or a remainder (a number, `half`, `portion`, `remaining`, `rest`). "Chop half the onion" can't claim the list total.
    * A `fraction` basis needs an evidence quote that states that fraction, either as a number (`1/3`) or as a word the validator recognizes (`half`, `a third`, `a quarter`, `two thirds`, `three quarters`).
-   * An `equal_split` basis needs the same step or an earlier step to split that ingredient into N equal portions, and `fraction` must be 1/N.
+   * An `equal_split` basis needs the same step or an earlier step to split that ingredient into N equal portions, and `fraction` must be 1/N. The split phrase must name the ingredient: "split the flour into two equal portions" grounds flour, not the sugar added in the same step.
    * A `remainder` lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, including portions recorded on withheld steps, and nothing else. Cycles are invalid.
 
-   An operand the validator can't find in the text withholds the step.
-5. A `portion_id` refers to one ingredient and one quantity everywhere it appears.
+   These checks apply where a portion first appears. A later item for the same portion, such as "the melted butter" after "melt half the butter", repeats the portion's ingredient, quantity, unit, and provenance; its evidence only needs to show the use. An operand the validator can't find in the text withholds the step.
+5. A `portion_id` refers to one ingredient, quantity, unit, and provenance everywhere it appears, and appears at most once per step.
 6. Allocations are checked in step order (policy rule 6).
 7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`.
 8. A reminder whose evidence names neither its ingredient nor a portion or group the recipe defines, such as "one portion" after "split the sugar into two equal portions", is an inferred group. It needs `inferred_group` (policy rule 5).
@@ -142,10 +143,11 @@ Candidate B had the model return amount expressions (allocation events, amount k
 | Scenario | Cases |
 |----------|-------|
 | List totals, counts, optional used | 01-05 |
-| Preparation and later use of one portion | 06, 18 |
+| Preparation and later use of one portion | 06, 18, 33 |
 | Already stated, existing amounts per ingredient | 07, 08 |
 | Stick vs. tablespoons: list amount shown, no conversion | 09 |
-| Remainder, fraction, equal split | 10, 11, 14, 19 |
+| Remainder, fraction, equal split | 10, 11, 14, 19, 32, 33 |
+| Equal split of one ingredient beside another ingredient | 32 |
 | Repeated quarter cups in one step | 14 |
 | Unknown split ("a little", "divided") | 12, 13, 31 |
 | Reused prepared mixture | 15 |
@@ -161,4 +163,4 @@ Candidate B had the model return amount expressions (allocation events, amount k
 
 ## Example review status
 
-Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 31 answers. Case 31 was added after the probe, from pull request review. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.
+Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 33 answers. Cases 31-33 were added after the probe, from pull request review. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.

@@ -189,7 +189,7 @@ SNAPSHOT_SCHEMA = _load(SCHEMA_DIR / "snapshot.v1.schema.json")
 
 
 def test_examples_cover_the_dev_cases_without_claiming_approval() -> None:
-    assert [c.id for c in CASES] == [f"{i:02d}" for i in range(1, 32)]
+    assert [c.id for c in CASES] == [f"{i:02d}" for i in range(1, 34)]
     assert DOC["set"] == "dev"
     assert DOC["heldout"]["status"] == "not-registered"
     # Widening this set needs the recipe owner's review, not just an edit.
@@ -360,7 +360,11 @@ FRACTION_WORDS = {
 }
 SPLIT_COUNTS = {"two": 2, "three": 3, "four": 4}
 NUMERIC_FRACTION = re.compile(r"\b([1-9][0-9]*)/([1-9][0-9]*)\b")
-SPLIT_PHRASE = re.compile(r"\binto (two|three|four|[2-9]) equal (?:portions|parts)\b")
+SPLIT_COUNT = r"(two|three|four|[2-9])"
+# Cues that a step uses part of the list amount, so `total` can't be its basis.
+PARTIAL_CUE = re.compile(
+    r"\d|\b(?:half|third|quarter|thirds|quarters|portions?|remaining|rest)\b"
+)
 
 
 def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
@@ -389,17 +393,22 @@ def _provenance_error(
     recorded: list[tuple[str, str]],
 ) -> str | None:
     prov = item["provenance"]
+    quotes = [e["quote"] for e in item["evidence"]]
+    if prov["basis"] == "total" and any(PARTIAL_CUE.search(q) for q in quotes):
+        return "grounding"
     if prov["basis"] == "fraction":
-        quotes = [e["quote"] for e in item["evidence"]]
         stated = set().union(*(_stated_fractions(q) for q in quotes))
         if Fraction(prov["fraction"]) not in stated:
             return "grounding"
     if prov["basis"] == "equal_split":
+        # The split phrase must name this ingredient, not another one nearby.
+        split = re.compile(
+            rf"\b{re.escape(name)} into {SPLIT_COUNT} equal (?:portions|parts)\b"
+        )
         counts = {
             SPLIT_COUNTS.get(m.group(1)) or int(m.group(1))
             for t in texts_so_far
-            if name in t
-            for m in SPLIT_PHRASE.finditer(t)
+            for m in split.finditer(t)
         }
         if Fraction(prov["fraction"]) not in {Fraction(1, c) for c in counts}:
             return "grounding"
@@ -413,7 +422,8 @@ def _provenance_error(
 
 
 def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
-    """Reference checks for the evidence, grounding, remainder, and state rules."""
+    """Reference checks for the evidence, grounding, remainder, portion, and state
+    rules. Grounding and remainder checks apply where a portion first appears."""
     texts = [s["text"] for s in case.snapshot["steps"]]
     names = {i["ref"]: i["name"] for i in case.snapshot["ingredients"]}
     errors: dict[str, list[str]] = {
@@ -421,18 +431,31 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
         "grounding": [],
         "remainder_dependencies": [],
         "state": [],
+        "portion": [],
     }
     recorded: list[tuple[str, str]] = []
+    declared: dict[str, dict[str, Any]] = {}
     for n, step in enumerate(output["steps"]):
         if step["state"] == "none" and step["items"]:
             errors["state"].append(step["step_ref"])
+        pids = [i["portion_id"] for i in step["items"]]
+        if len(pids) != len(set(pids)):
+            errors["portion"].append(step["step_ref"])
         for item in step["items"]:
             ref, pid = item["ingredient_ref"], item["portion_id"]
             if _occurrences(texts[n], [e["quote"] for e in item["evidence"]]) is None:
                 errors["evidence"].append(pid)
+            definition = {
+                k: item[k] for k in ("ingredient_ref", "quantity", "unit", "provenance")
+            }
+            if pid in declared:
+                if declared[pid] != definition:
+                    errors["portion"].append(pid)
+                continue
             rule = _provenance_error(item, texts[: n + 1], names[ref], recorded)
             if rule:
                 errors[rule].append(pid)
+            declared[pid] = definition
             recorded.append((ref, pid))
     return errors
 
@@ -495,6 +518,7 @@ def test_invalid_model_output_fails_only_where_labelled(entry: dict[str, Any]) -
         "grounding",
         "remainder_dependencies",
         "state",
+        "portion",
     ):
         rule_errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
         assert rule_errors[entry["violation"]], rule_errors

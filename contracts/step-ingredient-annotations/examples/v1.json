@@ -2669,6 +2669,326 @@
         "status": "draft-ai-authored",
         "notes": "Added after the probe. The oil split is unknown, so s1 and s3 are withheld, but s1 still records its 1/4 cup sugar so the remainder in s2 is 3/4 cup."
       }
+    },
+    {
+      "id": "32",
+      "band": "hard",
+      "scenarios": [
+        "equal_split",
+        "split_attribution"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "flour",
+            "quantity": "2",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "sugar",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Split the flour into two equal portions. Add one portion and the sugar."
+          },
+          {
+            "ref": "s2",
+            "text": "Add the second portion."
+          }
+        ]
+      },
+      "snapshot_sha256": "e37b46b5aa6e78b20bc3e793625e1e2bc425d69c6c88315a75e840b8fcd41d77",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "source": "equal_split"
+          },
+          {
+            "id": "p2",
+            "ingredient_ref": "i2",
+            "quantity": "1",
+            "unit": "cup",
+            "source": "total"
+          },
+          {
+            "id": "p3",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "source": "equal_split"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "one portion",
+                    "start": 45
+                  }
+                ]
+              },
+              {
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "sugar",
+                    "start": 65
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "second portion",
+                    "start": 8
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "portion_id": "p2",
+            "quantity": "1",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "portion_id": "p3",
+            "quantity": "1",
+            "unit": "cup",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Added after the probe. Only the flour is split; the sugar in the same step keeps its list total."
+      }
+    },
+    {
+      "id": "33",
+      "band": "hard",
+      "scenarios": [
+        "preparation_reuse",
+        "fraction_of_total",
+        "remainder"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "butter",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Melt half the butter."
+          },
+          {
+            "ref": "s2",
+            "text": "Add the melted butter."
+          },
+          {
+            "ref": "s3",
+            "text": "Soften the remaining butter."
+          },
+          {
+            "ref": "s4",
+            "text": "Beat in the softened butter."
+          }
+        ]
+      },
+      "snapshot_sha256": "2c29e40fea0e99b54e252565559fe54b4191f5e21b78704f02d411019c4a49ce",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "source": "fraction"
+          },
+          {
+            "id": "p2",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "source": "remainder"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "prepare",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "half the butter",
+                    "start": 5
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "melted butter",
+                    "start": 8
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s3",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p2",
+                "role": "prepare",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "remaining butter",
+                    "start": 11
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s4",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "softened butter",
+                    "start": 12
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s3",
+            "ingredient_ref": "i1",
+            "portion_id": "p2",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": "remaining"
+          },
+          {
+            "step_ref": "s4",
+            "ingredient_ref": "i1",
+            "portion_id": "p2",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": "remaining"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Added after the probe. A fraction portion and a remainder portion are each prepared and then reused; each is grounded where it first appears."
+      }
     }
   ]
 }
