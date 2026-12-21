@@ -8,13 +8,15 @@ import os
 import uuid
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from pydantic_ai import models
 from pydantic_ai.models.test import TestModel
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from models.user_preferences import UserPreferences
 from services.chat_agent import (
@@ -181,6 +183,32 @@ class TestChatAgentDeps:
         assert max_active_users == 1
         assert len(events) == 4
         assert set(events) == {"first:start", "first:end", "second:start", "second:end"}
+
+    @pytest.mark.asyncio
+    async def test_isolated_lookup_releases_shared_pool_connection(
+        self, tmp_path: Path
+    ) -> None:
+        engine = create_async_engine(
+            f"sqlite+aiosqlite:///{tmp_path / 'pool.db'}",
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=0.1,
+        )
+        try:
+            async with AsyncSession(engine, expire_on_commit=False) as session:
+                await session.execute(text("SELECT 1"))
+                deps = ChatAgentDeps(
+                    db=session,
+                    user=cast(Any, MockUser()),
+                    current_datetime=datetime.now(UTC),
+                    user_timezone="UTC",
+                )
+                async with deps.use_isolated_db() as isolated:
+                    result = await isolated.scalar(text("SELECT 2"))
+                    assert result == 2
+                assert await session.scalar(text("SELECT 3")) == 3
+        finally:
+            await engine.dispose()
 
     @pytest.mark.asyncio
     async def test_concurrent_recipe_search_serializes_shared_session(self) -> None:

@@ -416,7 +416,7 @@ def get_chat_agent() -> Agent[ChatAgentDeps, AssistantMessage]:
         )
     agent.tool(name="suggest_recipe", retries=_TOOL_CALL_RETRIES)(tool_suggest_recipe)
     agent.tool(name="propose_meal_for_day", retries=_TOOL_CALL_RETRIES)(
-        tool_propose_meal_for_day
+        resilient_read_tool("propose_meal_for_day", tool_propose_meal_for_day)
     )
     agent.tool(name="update_user_memory", retries=_TOOL_CALL_RETRIES)(
         tool_update_user_memory

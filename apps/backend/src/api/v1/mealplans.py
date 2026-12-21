@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal, cast
@@ -31,6 +32,7 @@ from schemas.mealplans import (
 
 router = APIRouter(prefix="/mealplans", tags=["mealplans"])
 meals_router = APIRouter(prefix="/meals", tags=["meals"])
+logger = logging.getLogger(__name__)
 
 
 def _sunday_start(d: date) -> date:
@@ -274,6 +276,7 @@ async def replace_weekly_plan(
     responses={
         201: {"description": "Meal entry created successfully"},
         401: {"description": "Authentication required"},
+        404: {"description": "Recipe not found or unavailable to the caller"},
         422: {"description": "Validation error"},
     },
 )
@@ -283,7 +286,12 @@ async def create_meal_entry(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ApiResponse[MealEntryOut]:
     """Create a new meal plan entry for the authenticated user."""
-    await _validate_recipe_access(db, current_user, entry.recipe_id)
+    try:
+        await _validate_recipe_access(db, current_user, entry.recipe_id)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            logger.info("meal_creation_rejected reason=recipe_unavailable")
+        raise
 
     # Determine next order_index if not provided
     idx = entry.order_index

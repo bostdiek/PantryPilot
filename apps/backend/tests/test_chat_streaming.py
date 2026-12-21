@@ -243,6 +243,117 @@ class _ScriptedToolAgent:
         yield events()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_proposal_rejection_stream_fallback(
+    monkeypatch: pytest.MonkeyPatch, replacement: bool
+) -> None:
+    from api.v1 import chat
+
+    async def noop(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    async def general_conversation(
+        *_args: object, **_kwargs: object
+    ) -> SimpleNamespace:
+        return SimpleNamespace(recipe_id=None)
+
+    async def empty_history(*_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    class NoPreferences:
+        async def get_by_user_id(self, *_args: object) -> None:
+            return None
+
+    class NoMemory:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        async def get_memory_document(self, *_args: object) -> None:
+            return None
+
+    class ProposalAgent:
+        @asynccontextmanager
+        async def run_stream_events(
+            self, *_args: object, **_kwargs: object
+        ) -> AsyncIterator[AsyncIterator[object]]:
+            async def events() -> AsyncIterator[object]:
+                yield FunctionToolCallEvent(
+                    ToolCallPart("propose_meal_for_day", {}, tool_call_id="bad")
+                )
+                yield FunctionToolResultEvent(
+                    ToolReturnPart(
+                        "propose_meal_for_day",
+                        failure_result("recipe_unavailable", retryable=False),
+                        tool_call_id="bad",
+                    )
+                )
+                if replacement:
+                    yield FunctionToolCallEvent(
+                        ToolCallPart("propose_meal_for_day", {}, tool_call_id="good")
+                    )
+                    yield FunctionToolResultEvent(
+                        ToolReturnPart(
+                            "propose_meal_for_day",
+                            {
+                                "status": "ok",
+                                "meal_proposal": {
+                                    "type": "meal_proposal",
+                                    "proposal_id": "replacement",
+                                    "date": "2026-02-02",
+                                    "day_label": "Monday",
+                                    "is_leftover": True,
+                                },
+                            },
+                            tool_call_id="good",
+                        )
+                    )
+                yield AgentRunResultEvent(
+                    cast(
+                        AgentRunResult[AssistantMessage],
+                        SimpleNamespace(
+                            output=AssistantMessage(blocks=[]),
+                            all_messages=lambda: [],
+                        ),
+                    )
+                )
+
+            yield events()
+
+    db = _ToolEventDb(fail_error_write=False)
+    monkeypatch.setattr(chat, "_tracer", _RecordingTracer())
+    monkeypatch.setattr(chat, "get_chat_agent", ProposalAgent)
+    monkeypatch.setattr(
+        chat,
+        "get_settings",
+        lambda: SimpleNamespace(LLM_PROVIDER="test", CHAT_MODEL="test"),
+    )
+    monkeypatch.setattr(chat, "_get_or_create_conversation", general_conversation)
+    monkeypatch.setattr(chat, "_create_assistant_message", noop)
+    monkeypatch.setattr(chat, "_update_conversation_activity", noop)
+    monkeypatch.setattr(chat, "_load_conversation_history", empty_history)
+    monkeypatch.setattr(chat, "UserPreferencesCRUD", NoPreferences)
+    monkeypatch.setattr(chat, "MemoryUpdateService", NoMemory)
+    monkeypatch.setattr(chat, "capture_training_sample", noop)
+
+    response = await chat.stream_chat_message(
+        uuid4(),
+        ChatStreamRequest(content="Plan a meal"),
+        cast(User, SimpleNamespace(id=uuid4())),
+        cast(AsyncSession, db),
+    )
+    chunks = [
+        chunk if isinstance(chunk, str) else bytes(chunk).decode()
+        async for chunk in response.body_iterator
+    ]
+    assert "error" not in db.assistant_message.message_metadata
+    assert ("find an alternative" in "".join(chunks)) is not replacement
+    assert any(
+        block["type"] == ("meal_proposal" if replacement else "text")
+        for block in db.assistant_message.content_blocks
+    )
+
+
 @pytest.fixture
 def mock_chat_agent() -> Generator[object, None, None]:
     """Mock the chat agent to avoid API key requirements."""

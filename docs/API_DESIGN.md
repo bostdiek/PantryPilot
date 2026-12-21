@@ -21,6 +21,25 @@ Response envelope: `ApiResponse<T>` with `success`, `data`, `message`, `error`.
   - PUT `/api/v1/mealplans/weekly`
   - POST `/api/v1/meals` `/api/v1/meals/{id}` (see schema)
 
+### Meal proposal recipe references
+
+The chat `propose_meal_for_day` tool resolves existing recipe IDs using the
+same owner/admin access policy as meal creation. An invalid or unavailable
+reference returns `status: "error"` and `error_code: "recipe_unavailable"`,
+without a proposal card; the agent should search again for an alternative.
+An empty meal selection returns `error_code: "invalid_meal_proposal"`.
+The successful card contains the resolved recipe's canonical ID and name.
+Existing-recipe cards generated directly in model output are discarded; only
+cards returned by the proposal tool can be presented.
+
+Accepting an existing-recipe card calls `POST /api/v1/meals/`, which checks
+access again. A deleted or inaccessible recipe returns HTTP 404 (`Recipe not
+found`), without creating a meal. The card remains unaccepted and asks the user
+to request an alternative, including after a remount. Network and other
+failures can still be retried.
+Validation and acceptance rejection logs use reason codes rather than recipe
+data or request content.
+
 ## Authentication Endpoints
 
 ### POST `/api/v1/auth/register`

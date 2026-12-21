@@ -14,10 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.v1.chat import (
     ToolResultPersistenceError,
+    _add_rejected_proposal_fallback,
+    _discard_unvalidated_recipe_proposals,
     _handle_agent_stream_event,
     _ToolCallStart,
 )
 from models.chat_tool_calls import ChatToolCall
+from schemas.chat_content import AssistantMessage, MealProposalBlock, TextBlock
 from services.chat_agent import ChatAgentDeps
 from services.chat_agent.tool_recovery import failure_result
 
@@ -76,6 +79,128 @@ class _LockAwareDb(_FakeDb):
 class _FailedWriteDb(_FakeDb):
     async def commit(self) -> None:
         raise RuntimeError("private connection detail")
+
+
+def test_model_cannot_emit_unvalidated_existing_recipe_card() -> None:
+    proposal = MealProposalBlock(
+        type="meal_proposal",
+        proposal_id="proposal-1",
+        date="2026-02-02",
+        day_label="Monday",
+        existing_recipe={"id": str(uuid4()), "title": "Unverified"},
+    )
+    message = AssistantMessage(blocks=[proposal])
+
+    _discard_unvalidated_recipe_proposals(message, [])
+
+    assert len(message.blocks) == 1
+    assert isinstance(message.blocks[0], TextBlock)
+    assert "alternative" in message.blocks[0].text
+
+
+def test_model_special_proposals_remain_unchanged() -> None:
+    proposal = MealProposalBlock(
+        type="meal_proposal",
+        proposal_id="proposal-2",
+        date="2026-02-02",
+        day_label="Monday",
+        is_leftover=True,
+    )
+    message = AssistantMessage(blocks=[proposal])
+    _discard_unvalidated_recipe_proposals(message, [])
+    assert message.blocks == [proposal]
+
+
+@pytest.mark.parametrize(
+    ("tool_date", "same_recipe", "warns"),
+    [
+        ("2026-02-02", True, False),
+        ("2026-02-03", True, True),
+        ("2026-02-02", False, True),
+    ],
+)
+def test_discarded_proposal_notice_requires_matching_tool_card(
+    tool_date: str, same_recipe: bool, warns: bool
+) -> None:
+    recipe_id = str(uuid4())
+    message = AssistantMessage(
+        blocks=[
+            MealProposalBlock(
+                type="meal_proposal",
+                proposal_id="proposal-1",
+                date="2026-02-02",
+                day_label="Monday",
+                existing_recipe={"id": recipe_id.upper(), "title": "Recipe"},
+            )
+        ]
+    )
+    tool_blocks = [
+        {
+            "type": "meal_proposal",
+            "date": tool_date,
+            "existing_recipe": {"id": recipe_id if same_recipe else str(uuid4())},
+        }
+    ]
+    _discard_unvalidated_recipe_proposals(message, tool_blocks)
+    assert bool(message.blocks) is warns
+    if warns:
+        assert isinstance(message.blocks[0], TextBlock)
+        assert "alternative" in message.blocks[0].text
+
+
+@pytest.mark.parametrize("valid_id", [True, False])
+def test_discarded_proposal_uses_canonical_uuid_matching(valid_id: bool) -> None:
+    recipe_id = uuid4()
+    message = AssistantMessage(
+        blocks=[
+            MealProposalBlock(
+                type="meal_proposal",
+                proposal_id="proposal-1",
+                date="2026-02-02",
+                day_label="Monday",
+                existing_recipe={
+                    "id": recipe_id.hex if valid_id else "malformed",
+                    "title": "Recipe",
+                },
+            )
+        ]
+    )
+    _discard_unvalidated_recipe_proposals(
+        message,
+        [
+            {
+                "type": "meal_proposal",
+                "date": "2026-02-02",
+                "existing_recipe": {"id": str(recipe_id)},
+            }
+        ],
+    )
+    assert bool(message.blocks) is not valid_id
+
+
+@pytest.mark.parametrize(
+    ("rejected", "has_card", "expected_fallback"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+)
+def test_rejected_proposal_fallback_only_for_empty_response(
+    rejected: bool, has_card: bool, expected_fallback: bool
+) -> None:
+    message = AssistantMessage(blocks=[])
+    tool_blocks = [{"type": "meal_proposal"}] if has_card else []
+    _add_rejected_proposal_fallback(message, tool_blocks, rejected)
+    assert bool(message.blocks) is expected_fallback
+    if expected_fallback:
+        assert isinstance(message.blocks[0], TextBlock)
+        assert "alternative" in message.blocks[0].text
+
+
+def test_unrelated_recipe_card_does_not_hide_rejection() -> None:
+    message = AssistantMessage(blocks=[])
+    _add_rejected_proposal_fallback(
+        message, [{"type": "recipe_card", "title": "Other recipe"}], True
+    )
+    assert isinstance(message.blocks[0], TextBlock)
+    assert "alternative" in message.blocks[0].text
 
 
 @pytest.mark.asyncio
@@ -313,6 +438,47 @@ async def test_given_failed_result_write_when_handled_then_does_not_emit_result(
         )
     assert "Failed to persist failed assistant tool result" in caplog.text
     assert "private connection detail" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_unavailable_proposal_is_reported_as_a_failed_tool() -> None:
+    from pydantic_ai.messages import FunctionToolResultEvent, ToolReturnPart
+
+    db = _FakeDb()
+    event = FunctionToolResultEvent(
+        ToolReturnPart(
+            tool_name="propose_meal_for_day",
+            content=failure_result(
+                "recipe_unavailable",
+                retryable=False,
+                tool_name="propose_meal_for_day",
+            ),
+            tool_call_id="proposal-1",
+        )
+    )
+    tool_calls = {
+        "proposal-1": _ToolCallStart(
+            tool_name="propose_meal_for_day",
+            arguments={},
+            started_at=datetime.now(UTC),
+        )
+    }
+
+    emitted, _, blocks = await _handle_agent_stream_event(
+        event,
+        conversation_id=uuid4(),
+        message_id=uuid4(),
+        user_id=uuid4(),
+        deps=cast(ChatAgentDeps, _FakeDeps(db)),
+        tool_calls_by_id=tool_calls,
+        tool_call_order=[1],
+        request_id="req-1",
+    )
+    assert blocks == []
+    assert '"status":"error"' in emitted[0]
+    assert '"error_code":"recipe_unavailable"' in emitted[0]
+    assert isinstance(db.added[0], ChatToolCall)
+    assert db.added[0].status == "error"
 
 
 @pytest.mark.asyncio
