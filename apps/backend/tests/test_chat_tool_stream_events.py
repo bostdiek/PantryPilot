@@ -20,6 +20,7 @@ from api.v1.chat import (
 from models.chat_tool_calls import ChatToolCall
 from services.chat_agent import ChatAgentDeps
 from services.chat_agent.tool_recovery import failure_result
+from services.chat_agent.tools.meal_proposals import RECIPE_UNAVAILABLE_RESULT
 
 
 class _FakeSpan:
@@ -313,6 +314,43 @@ async def test_given_failed_result_write_when_handled_then_does_not_emit_result(
         )
     assert "Failed to persist failed assistant tool result" in caplog.text
     assert "private connection detail" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_unavailable_proposal_is_reported_as_a_failed_tool() -> None:
+    from pydantic_ai.messages import FunctionToolResultEvent, ToolReturnPart
+
+    db = _FakeDb()
+    event = FunctionToolResultEvent(
+        ToolReturnPart(
+            tool_name="propose_meal_for_day",
+            content=RECIPE_UNAVAILABLE_RESULT.copy(),
+            tool_call_id="proposal-1",
+        )
+    )
+    tool_calls = {
+        "proposal-1": _ToolCallStart(
+            tool_name="propose_meal_for_day",
+            arguments={},
+            started_at=datetime.now(UTC),
+        )
+    }
+
+    emitted, _, blocks = await _handle_agent_stream_event(
+        event,
+        conversation_id=uuid4(),
+        message_id=uuid4(),
+        user_id=uuid4(),
+        deps=cast(ChatAgentDeps, _FakeDeps(db)),
+        tool_calls_by_id=tool_calls,
+        tool_call_order=[1],
+        request_id="req-1",
+    )
+    assert blocks == []
+    assert '"status":"error"' in emitted[0]
+    assert '"error_code":"recipe_unavailable"' in emitted[0]
+    assert isinstance(db.added[0], ChatToolCall)
+    assert db.added[0].status == "error"
 
 
 @pytest.mark.asyncio

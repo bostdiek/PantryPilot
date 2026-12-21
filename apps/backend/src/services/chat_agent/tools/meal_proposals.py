@@ -4,14 +4,27 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from pydantic_ai import RunContext
+from sqlalchemy import select
 
+from dependencies.auth import check_resource_access
+from models.recipes_names import Recipe
 from services.chat_agent.deps import ChatAgentDeps
 
 
 logger = logging.getLogger(__name__)
+
+RECIPE_UNAVAILABLE_RESULT = {
+    "status": "error",
+    "error_code": "recipe_unavailable",
+    "message": (
+        "That recipe is unavailable. Search the user's recipes again "
+        "and propose an available alternative."
+    ),
+}
 
 
 async def tool_propose_meal_for_day(
@@ -63,6 +76,25 @@ async def tool_propose_meal_for_day(
         Dict with status, message, and meal_proposal data. The meal_proposal
         is automatically rendered to the user.
     """
+    recipe = None
+    if any(
+        value is not None
+        for value in (
+            existing_recipe_id,
+            existing_recipe_title,
+            existing_recipe_image_url,
+            existing_recipe_detail_path,
+        )
+    ):
+        try:
+            recipe_id = UUID(existing_recipe_id or "")
+            async with ctx.deps.use_db() as db:
+                recipe = await db.scalar(select(Recipe).where(Recipe.id == recipe_id))
+            recipe = check_resource_access(recipe, ctx.deps.user)
+        except (ValueError, HTTPException):
+            logger.info("meal_proposal_validation_rejected reason=recipe_unavailable")
+            return RECIPE_UNAVAILABLE_RESULT.copy()
+
     # Build proposal block based on recipe type
     proposal_block: dict[str, Any] = {
         "type": "meal_proposal",
@@ -77,12 +109,14 @@ async def tool_propose_meal_for_day(
     }
 
     # Add existing recipe option if provided
-    if existing_recipe_id and existing_recipe_title:
+    if recipe is not None:
         proposal_block["existing_recipe"] = {
-            "id": existing_recipe_id,
-            "title": existing_recipe_title,
+            "id": str(recipe.id),
+            "title": recipe.name,
             "image_url": existing_recipe_image_url,
-            "detail_path": existing_recipe_detail_path,
+            "detail_path": (
+                f"/recipes/{recipe.id}" if existing_recipe_detail_path else None
+            ),
         }
 
     # Add new recipe option if provided
@@ -94,9 +128,11 @@ async def tool_propose_meal_for_day(
         }
 
     # Log proposal for debugging
-    recipe_type = "existing" if existing_recipe_id else "new"
-    recipe_name = existing_recipe_title or new_recipe_title or "leftover/eating out"
-    logger.info(f"Proposing {recipe_type} meal for {day_label} ({date}): {recipe_name}")
+    recipe_type = "existing" if recipe is not None else "other"
+    recipe_name = (
+        recipe.name if recipe is not None else new_recipe_title or "leftover/eating out"
+    )
+    logger.info("meal_proposal_created type=%s", recipe_type)
 
     return {
         "status": "ok",

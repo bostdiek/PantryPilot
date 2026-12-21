@@ -28,6 +28,7 @@ import { useNavigate } from 'react-router-dom';
 import { createMealEntry } from '../../../api/endpoints/mealPlans';
 import { useChatStore } from '../../../stores/useChatStore';
 import type { MealProposalBlock as MealProposalBlockType } from '../../../types/Chat';
+import { ApiErrorImpl } from '../../../types/api';
 import {
   getMealProposalStatus,
   invalidateMealProposalStatus,
@@ -46,6 +47,7 @@ type ProposalState =
   | 'saving_to_book'
   | 'recipe_saved'
   | 'retryable_add_failure'
+  | 'recipe_unavailable'
   | 'needs_save_warning';
 
 function getProposalState(
@@ -157,8 +159,13 @@ export function MealProposalBlock({ block }: MealProposalBlockProps) {
           `Added to your meal plan for ${block.day_label} (${block.date}). What day should we plan next?`
         );
     } catch (error) {
-      console.error('Failed to add meal entry:', error);
-      alert('Failed to add meal to plan. Please try again.');
+      if (error instanceof ApiErrorImpl && error.status === 404) {
+        console.warn('meal_proposal_acceptance_failed reason=recipe_unavailable');
+        setState('recipe_unavailable');
+      } else {
+        console.warn('meal_proposal_acceptance_failed reason=request_failed');
+        alert('Failed to add meal to plan. Please try again.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -538,6 +545,12 @@ export function MealProposalBlock({ block }: MealProposalBlockProps) {
 
       {/* Action buttons */}
       <div className="flex flex-col gap-2">
+        {state === 'recipe_unavailable' && (
+          <p role="alert" className="text-sm text-red-700">
+            This recipe is no longer available. Ask Nibble to suggest an
+            alternative from your recipes.
+          </p>
+        )}
         {/* For new recipes, show two accept buttons */}
         {block.new_recipe && (
           <>
@@ -587,7 +600,11 @@ export function MealProposalBlock({ block }: MealProposalBlockProps) {
           <div className="flex gap-2">
             <button
               onClick={handleAccept}
-              disabled={isLoading || persistedStatus.addedToPlan}
+              disabled={
+                isLoading ||
+                persistedStatus.addedToPlan ||
+                state === 'recipe_unavailable'
+              }
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-green-600 px-4 py-2 font-medium text-white transition-colors hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-400"
             >
               <Check className="h-4 w-4" />

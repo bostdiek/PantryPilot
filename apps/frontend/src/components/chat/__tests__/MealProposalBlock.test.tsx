@@ -205,7 +205,9 @@ describe('MealProposalBlock', () => {
       renderWithRouter(<MealProposalBlock block={block} />);
       await userEvent.click(screen.getByRole('button', { name: /Accept/i }));
 
-      expect(await screen.findByText(/recipe is no longer available/i)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/recipe is no longer available/i)
+      ).toBeInTheDocument();
       expect(screen.getByText(/ask Nibble.*alternative/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Accept/i })).toBeDisabled();
       expect(mockMarkMealProposalAddedToPlan).not.toHaveBeenCalled();

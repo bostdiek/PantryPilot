@@ -299,8 +299,11 @@ class TestProposeMealForDayTool:
             uuid.uuid4() if owner == "other" else None
         )
         result = await tool_propose_meal_for_day(
-            ctx=ctx, date="2026-02-02", day_label="Sunday",
-            existing_recipe_id=recipe_id, existing_recipe_title="Private",
+            ctx=ctx,
+            date="2026-02-02",
+            day_label="Sunday",
+            existing_recipe_id=recipe_id,
+            existing_recipe_title="Private",
         )
         assert result["status"] == "error"
         assert result["error_code"] == "recipe_unavailable"
@@ -314,8 +317,11 @@ class TestProposeMealForDayTool:
         ctx.deps.db.scalar.return_value.user_id = uuid.uuid4()
         ctx.deps.user.is_admin = True
         result = await tool_propose_meal_for_day(
-            ctx=ctx, date="2026-02-02", day_label="Sunday",
-            existing_recipe_id=recipe_id.upper(), existing_recipe_title="Wrong title",
+            ctx=ctx,
+            date="2026-02-02",
+            day_label="Sunday",
+            existing_recipe_id=recipe_id.upper(),
+            existing_recipe_title="Wrong title",
         )
         assert result["meal_proposal"]["existing_recipe"]["id"] == recipe_id
         assert result["meal_proposal"]["existing_recipe"]["title"] == "Actual recipe"
