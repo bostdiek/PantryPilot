@@ -4,6 +4,7 @@ export type MealProposalPhase =
   | 'recipe_saved'
   | 'adding_to_plan'
   | 'retryable_add_failure'
+  | 'recipe_unavailable'
   | 'added_to_plan'
   | 'rejected';
 
@@ -51,6 +52,7 @@ const PHASES: ReadonlySet<MealProposalPhase> = new Set([
   'recipe_saved',
   'adding_to_plan',
   'retryable_add_failure',
+  'recipe_unavailable',
   'added_to_plan',
   'rejected',
 ]);

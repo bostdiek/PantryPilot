@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.v1.chat import (
     ToolResultPersistenceError,
+    _add_rejected_proposal_fallback,
     _discard_unvalidated_recipe_proposals,
     _handle_agent_stream_event,
     _ToolCallStart,
@@ -108,6 +109,59 @@ def test_model_special_proposals_remain_unchanged() -> None:
     message = AssistantMessage(blocks=[proposal])
     _discard_unvalidated_recipe_proposals(message, [])
     assert message.blocks == [proposal]
+
+
+@pytest.mark.parametrize(
+    ("tool_date", "same_recipe", "warns"),
+    [
+        ("2026-02-02", True, False),
+        ("2026-02-03", True, True),
+        ("2026-02-02", False, True),
+    ],
+)
+def test_discarded_proposal_notice_requires_matching_tool_card(
+    tool_date: str, same_recipe: bool, warns: bool
+) -> None:
+    recipe_id = str(uuid4())
+    message = AssistantMessage(
+        blocks=[
+            MealProposalBlock(
+                type="meal_proposal",
+                proposal_id="proposal-1",
+                date="2026-02-02",
+                day_label="Monday",
+                existing_recipe={"id": recipe_id.upper(), "title": "Recipe"},
+            )
+        ]
+    )
+    tool_blocks = [
+        {
+            "type": "meal_proposal",
+            "date": tool_date,
+            "existing_recipe": {"id": recipe_id if same_recipe else str(uuid4())},
+        }
+    ]
+    _discard_unvalidated_recipe_proposals(message, tool_blocks)
+    assert bool(message.blocks) is warns
+    if warns:
+        assert isinstance(message.blocks[0], TextBlock)
+        assert "alternative" in message.blocks[0].text
+
+
+@pytest.mark.parametrize(
+    ("rejected", "has_card", "expected_fallback"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+)
+def test_rejected_proposal_fallback_only_for_empty_response(
+    rejected: bool, has_card: bool, expected_fallback: bool
+) -> None:
+    message = AssistantMessage(blocks=[])
+    tool_blocks = [{"type": "meal_proposal"}] if has_card else []
+    _add_rejected_proposal_fallback(message, tool_blocks, rejected)
+    assert bool(message.blocks) is expected_fallback
+    if expected_fallback:
+        assert isinstance(message.blocks[0], TextBlock)
+        assert "alternative" in message.blocks[0].text
 
 
 @pytest.mark.asyncio

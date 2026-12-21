@@ -69,6 +69,8 @@ async def tool_propose_meal_for_day(
         is automatically rendered to the user.
     """
     recipe = None
+    if new_recipe_title and not new_recipe_title.strip():
+        new_recipe_title = None
     has_existing_recipe_data = any(
         value and value.strip()
         for value in (
@@ -78,12 +80,21 @@ async def tool_propose_meal_for_day(
             existing_recipe_detail_path,
         )
     )
+    if not (
+        has_existing_recipe_data or new_recipe_title or is_leftover or is_eating_out
+    ):
+        logger.info("meal_proposal_validation_rejected reason=missing_selection")
+        return failure_result(
+            "invalid_meal_proposal",
+            retryable=False,
+            tool_name="propose_meal_for_day",
+        )
     if has_existing_recipe_data:
         try:
             recipe_id = UUID(existing_recipe_id or "")
-            async with ctx.deps.use_db() as db:
+            async with ctx.deps.use_isolated_db() as db:
                 recipe = await db.scalar(select(Recipe).where(Recipe.id == recipe_id))
-            recipe = check_resource_access(recipe, ctx.deps.user)
+                recipe = check_resource_access(recipe, ctx.deps.user)
         except (ValueError, HTTPException):
             logger.info("meal_proposal_validation_rejected reason=recipe_unavailable")
             return failure_result(

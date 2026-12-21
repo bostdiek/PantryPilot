@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from models.user_preferences import UserPreferences
 from models.users import User
@@ -67,3 +67,14 @@ class ChatAgentDeps:
             except BaseException:
                 await self.db.rollback()
                 raise
+
+    @asynccontextmanager
+    async def use_isolated_db(self) -> AsyncIterator[AsyncSession]:
+        """Keep read failures from rolling back the request session."""
+        bind = self.db.bind
+        if bind is None:
+            raise RuntimeError("The chat database session has no bind")
+        if isinstance(bind, AsyncConnection):
+            bind = bind.engine
+        async with AsyncSession(bind=bind, expire_on_commit=False) as session:
+            yield session

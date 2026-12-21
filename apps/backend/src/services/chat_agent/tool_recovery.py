@@ -35,6 +35,7 @@ FAILURE_CODES = {
     "transient_service_error",
     "tool_unavailable",
     "recipe_unavailable",
+    "invalid_meal_proposal",
 }
 TOOL_LABELS = {
     "get_meal_plan_history": "Meal plan history",
@@ -74,6 +75,8 @@ def failure_result(
             "That recipe is unavailable. Search the user's recipes again "
             "and propose an available alternative."
         )
+    elif code == "invalid_meal_proposal":
+        message = "No meal was selected. Propose a recipe, leftovers, or eating out."
     elif retryable:
         message = (
             f"{label} temporarily failed. Use available results or ask the user "

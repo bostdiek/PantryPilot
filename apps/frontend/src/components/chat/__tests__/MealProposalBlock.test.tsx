@@ -41,7 +41,10 @@ const mockMarkMealProposalSavedToBook = vi.fn();
 const mockMarkMealProposalAddedToPlan = vi.fn();
 const mockMarkMealProposalRejected = vi.fn();
 
-vi.mock('../../../utils/mealProposalStatus', () => ({
+vi.mock('../../../utils/mealProposalStatus', async () => ({
+  ...(await vi.importActual<typeof import('../../../utils/mealProposalStatus')>(
+    '../../../utils/mealProposalStatus'
+  )),
   getMealProposalInstanceId: () => 'test-proposal-123',
   getMealProposalStatus: (...args: unknown[]) =>
     mockGetMealProposalStatus(...args),
@@ -212,6 +215,35 @@ describe('MealProposalBlock', () => {
       expect(screen.getByRole('button', { name: /Accept/i })).toBeDisabled();
       expect(mockMarkMealProposalAddedToPlan).not.toHaveBeenCalled();
       expect(mockAppendLocalAssistantMessage).not.toHaveBeenCalled();
+    });
+
+    it('keeps an unavailable recipe disabled after remounting', async () => {
+      const actual = await vi.importActual<
+        typeof import('../../../utils/mealProposalStatus')
+      >('../../../utils/mealProposalStatus');
+      mockGetMealProposalStatus.mockImplementation(
+        actual.getMealProposalStatus
+      );
+      mockCreateMealEntry.mockRejectedValueOnce(
+        new ApiErrorImpl('Recipe not found', 404, 'http_error')
+      );
+      const block: MealProposalBlockType = {
+        ...baseBlock,
+        existing_recipe: { id: 'recipe-123', title: 'Classic Lasagna' },
+      };
+      const view = renderWithRouter(<MealProposalBlock block={block} />);
+      await userEvent.click(screen.getByRole('button', { name: /Accept/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /recipe is no longer available/i
+      );
+
+      view.unmount();
+      renderWithRouter(<MealProposalBlock block={block} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /recipe is no longer available/i
+      );
+      expect(screen.getByRole('button', { name: /Accept/i })).toBeDisabled();
+      expect(mockCreateMealEntry).toHaveBeenCalledOnce();
     });
 
     it('shows error when accepting existing recipe fails', async () => {

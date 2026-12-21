@@ -34,6 +34,7 @@ import {
   invalidateMealProposalStatus,
   markMealProposalAddedToPlan,
   markMealProposalRejected,
+  setMealProposalStatus,
 } from '../../../utils/mealProposalStatus';
 
 interface MealProposalBlockProps {
@@ -67,6 +68,10 @@ function getProposalState(
 
   if (status.phase === 'retryable_add_failure') {
     return 'retryable_add_failure';
+  }
+
+  if (status.phase === 'recipe_unavailable') {
+    return 'recipe_unavailable';
   }
 
   if (status.phase === 'recipe_saved' || status.phase === 'adding_to_plan') {
@@ -163,6 +168,10 @@ export function MealProposalBlock({ block }: MealProposalBlockProps) {
         console.warn(
           'meal_proposal_acceptance_failed reason=recipe_unavailable'
         );
+        setMealProposalStatus(proposalKey, {
+          phase: 'recipe_unavailable',
+          proposalInstanceId,
+        });
         setState('recipe_unavailable');
       } else {
         console.warn('meal_proposal_acceptance_failed reason=request_failed');

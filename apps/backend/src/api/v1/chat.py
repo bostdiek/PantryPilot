@@ -1427,15 +1427,23 @@ def _truncate_large_fields_for_sse(
 def _discard_unvalidated_recipe_proposals(
     message: AssistantMessage, tool_blocks: list[dict[str, Any]]
 ) -> None:
-    original_count = len(message.blocks)
-    message.blocks = [
+    validated = {
+        (block.get("date"), recipe["id"].lower())
+        for block in tool_blocks
+        if block.get("type") == "meal_proposal"
+        and isinstance((recipe := block.get("existing_recipe")), dict)
+        and isinstance(recipe.get("id"), str)
+    }
+    discarded = [
         block
         for block in message.blocks
-        if not isinstance(block, MealProposalBlock) or block.existing_recipe is None
+        if isinstance(block, MealProposalBlock) and block.existing_recipe is not None
     ]
-    if len(message.blocks) != original_count and not any(
-        block.get("type") == "meal_proposal" and block.get("existing_recipe")
-        for block in tool_blocks
+    message.blocks = [block for block in message.blocks if block not in discarded]
+    if any(
+        (block.date, block.existing_recipe.id.lower()) not in validated
+        for block in discarded
+        if block.existing_recipe is not None
     ):
         logger.info("meal_proposal_validation_rejected reason=unvalidated_output")
         message.blocks.append(
@@ -1444,6 +1452,25 @@ def _discard_unvalidated_recipe_proposals(
                 text="I couldn't validate that recipe. Ask me to find an alternative.",
             )
         )
+
+
+def _add_rejected_proposal_fallback(
+    message: AssistantMessage, tool_blocks: list[dict[str, Any]], rejected: bool
+) -> None:
+    if not rejected or tool_blocks:
+        return
+    if any(
+        not isinstance(block, TextBlock)
+        or (block.text.strip() and block.text != "Unable to parse agent response.")
+        for block in message.blocks
+    ):
+        return
+    message.blocks = [
+        TextBlock(
+            type="text",
+            text="I couldn't propose that meal. Ask me to find an alternative.",
+        )
+    ]
 
 
 def _extract_interactive_blocks_from_tool_result(
@@ -1886,6 +1913,7 @@ async def stream_chat_message(  # noqa: C901
         tool_emitted_blocks: list[dict[str, Any]] = []
         failed_tool_results = 0
         successful_tool_results = 0
+        proposal_rejected = False
         yield ChatSseEvent(
             event="status",
             conversation_id=conversation_id,
@@ -1979,6 +2007,11 @@ async def stream_chat_message(  # noqa: C901
                         if isinstance(agent_event, FunctionToolResultEvent):
                             if is_failure_result(agent_event.part.content):
                                 failed_tool_results += 1
+                                if agent_event.part.content["error_code"] in {
+                                    "recipe_unavailable",
+                                    "invalid_meal_proposal",
+                                }:
+                                    proposal_rejected = True
                             else:
                                 successful_tool_results += 1
                         if emitted_blocks:
@@ -1996,6 +2029,9 @@ async def stream_chat_message(  # noqa: C901
 
                 message = normalize_agent_output(raw_output)
                 _discard_unvalidated_recipe_proposals(message, tool_emitted_blocks)
+                _add_rejected_proposal_fallback(
+                    message, tool_emitted_blocks, proposal_rejected
+                )
                 if deps.failed_tools and not any(
                     isinstance(block, TextBlock)
                     and block.text.strip()
