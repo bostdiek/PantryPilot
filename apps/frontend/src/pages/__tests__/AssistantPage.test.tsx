@@ -96,6 +96,8 @@ describe('AssistantPage', () => {
         streamingMessageId: null,
         streamingConversationId: null,
         pendingHistoryByConversationId: {},
+        terminalHistoryByConversationId: {},
+        accountId: null,
         error: null,
         ...originalChatActions,
       });
