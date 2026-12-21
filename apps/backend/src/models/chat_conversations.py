@@ -129,6 +129,27 @@ class ChatConversation(Base):
     )
 
 
+class DeletedChatConversation(Base):
+    """Block delayed recreations until issued creation authorizations expire."""
+
+    __tablename__ = "deleted_chat_conversations"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True
+    )
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
 sa.Index(
     "ix_chat_conversations_user_recipe",
     ChatConversation.user_id,

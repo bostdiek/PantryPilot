@@ -15,7 +15,8 @@ from sqlalchemy.sql.dml import Update
 from dependencies.auth import get_current_user
 from dependencies.db import get_db
 from main import app
-from models.chat_conversations import ChatConversation
+from models.chat_conversations import ChatConversation, DeletedChatConversation
+from models.users import User
 
 
 class _ScalarResult:
@@ -52,9 +53,17 @@ class _ScriptedSession:
             for conversation in self.conversations:
                 conversation.is_current_for_recipe = False
             return _ExecuteResult()
+        if statement.column_descriptions[0].get("entity") is User:
+            return _ExecuteResult()
         return _ExecuteResult(self.select_results.pop(0))
 
+    async def get(self, model: Any, key: Any) -> None:
+        return None
+
     def add(self, conversation: Any) -> None:
+        if isinstance(conversation, DeletedChatConversation):
+            self.added.append(conversation)
+            return
         now = datetime.now(UTC)
         conversation.id = conversation.id or uuid4()
         conversation.created_at = conversation.created_at or now

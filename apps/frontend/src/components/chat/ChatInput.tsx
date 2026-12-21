@@ -1,6 +1,7 @@
 import { Send, Square } from 'lucide-react';
 import {
   useCallback,
+  useEffect,
   useState,
   type FormEvent,
   type KeyboardEvent,
@@ -8,34 +9,55 @@ import {
 
 import { useIsMobile } from '../../hooks/useMediaQuery';
 import { useChatStore } from '../../stores/useChatStore';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { takePendingChatRecovery } from '../../utils/sessionRecovery';
 import { Button } from '../ui/Button';
 import { Textarea } from '../ui/Textarea';
 
 interface ChatInputProps {
   disabled?: boolean;
+  conversationId?: string | null;
 }
 
-export function ChatInput({ disabled = false }: ChatInputProps) {
+export function ChatInput({
+  disabled = false,
+  conversationId,
+}: ChatInputProps) {
   const [message, setMessage] = useState('');
+  const userId = useAuthStore((s) => s.user?.id);
   const isLoading = useChatStore((s) => s.isLoading);
   const isStreaming = useChatStore((s) => s.isStreaming);
+  const isActiveStream = useChatStore(
+    (s) =>
+      s.isStreaming &&
+      s.streamingConversationId !== null &&
+      s.streamingConversationId ===
+        (conversationId ?? s.activeConversationId) &&
+      conversationId !== null
+  );
   const sendMessage = useChatStore((s) => s.sendMessage);
   const cancelPendingAssistantReply = useChatStore(
     (s) => s.cancelPendingAssistantReply
   );
   const isMobile = useIsMobile();
 
+  useEffect(() => {
+    if (!userId) return;
+    const recovered = takePendingChatRecovery(userId);
+    if (recovered) setMessage((current) => current || recovered);
+  }, [userId]);
+
   const sendCurrentMessage = useCallback(async () => {
     const trimmed = message.trim();
     if (!trimmed || disabled || isLoading || isStreaming) return;
 
     await sendMessage(trimmed);
-    setMessage('');
+    setMessage((current) => (current === message ? '' : current));
   }, [disabled, isLoading, isStreaming, message, sendMessage]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isStreaming) {
+    if (isActiveStream) {
       cancelPendingAssistantReply();
       return;
     }
@@ -104,7 +126,7 @@ export function ChatInput({ disabled = false }: ChatInputProps) {
         />
       )}
 
-      {isStreaming ? (
+      {isActiveStream ? (
         <Button
           type="submit"
           variant="secondary"
@@ -117,7 +139,7 @@ export function ChatInput({ disabled = false }: ChatInputProps) {
         <Button
           type="submit"
           variant="primary"
-          disabled={disabled || !message.trim() || isLoading}
+          disabled={disabled || !message.trim() || isLoading || isStreaming}
           className="h-12 w-12 shrink-0 p-0"
           aria-label="Send message"
         >

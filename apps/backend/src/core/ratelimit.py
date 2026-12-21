@@ -115,6 +115,20 @@ async def check_rate_limit(
         @router.post("/login", dependencies=[Depends(check_rate_limit)])
         async def login(...): ...
     """
+    await _check_rate_limit(request, settings)
+
+
+async def check_chat_creation_rate_limit(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """Limit creation authorizations independently of chat stream requests."""
+    await _check_rate_limit(request, settings, bucket="chat-creation")
+
+
+async def _check_rate_limit(
+    request: Request, settings: Settings, *, bucket: str | None = None
+) -> None:
     # Bypass rate limiting for health checks and admin paths
     path = request.url.path
     if path in RATE_LIMIT_BYPASS_PATHS:
@@ -126,6 +140,8 @@ async def check_rate_limit(
         return
 
     identifier = _get_client_identifier(request)
+    if bucket is not None:
+        identifier = f"{bucket}:{identifier}"
 
     try:
         response = ratelimiter.limit(identifier)
