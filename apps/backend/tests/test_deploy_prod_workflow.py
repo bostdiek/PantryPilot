@@ -96,6 +96,79 @@ def test_production_image_preflight_limits_manual_dispatch_to_production() -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("source", "valid"),
+    [
+        ("ancestor", True),
+        ("production", True),
+        ("other", False),
+        ("future", False),
+        ("missing", False),
+        ("invalid", False),
+        ("missing_ref", False),
+    ],
+)
+def test_production_source_must_be_in_production_history(
+    tmp_path: Path, source: str, valid: bool
+) -> None:
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["resolve-image"]["steps"]
+    checkout = next(step for step in steps if step["name"] == "Checkout code")
+    check = next(
+        step
+        for step in steps
+        if step["name"] == "Verify source commit is in production history"
+    )
+    image = next(step for step in steps if step.get("id") == "backend-image")
+    assert checkout["with"]["fetch-depth"] == 0
+    assert check["env"]["SOURCE_COMMIT"] == image["env"]["IMAGE_SHA"]
+    assert steps.index(checkout) < steps.index(check) < steps.index(image)
+    assert steps.index(check) < next(
+        i for i, step in enumerate(steps) if step["name"] == "Log in to Azure"
+    )
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                *args,
+            ],
+            cwd=tmp_path,
+            text=True,
+        ).strip()
+
+    git("init", "-q")
+    tree = git("write-tree")
+    ancestor = git("commit-tree", tree, "-m", "ancestor")
+    production = git("commit-tree", tree, "-p", ancestor, "-m", "production")
+    other = git("commit-tree", tree, "-p", ancestor, "-m", "other")
+    future = git("commit-tree", tree, "-p", production, "-m", "future")
+    if source != "missing_ref":
+        git("update-ref", "refs/remotes/origin/production", production)
+    commit = {
+        "ancestor": ancestor,
+        "production": production,
+        "other": other,
+        "future": future,
+        "missing": "a" * 40,
+        "invalid": "--help",
+        "missing_ref": ancestor,
+    }[source]
+    result = subprocess.run(
+        ["bash", "-c", check["run"]],
+        cwd=tmp_path,
+        env=os.environ | {"SOURCE_COMMIT": commit},
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == valid
+    if not valid:
+        assert "must be an ancestor of production" in result.stdout
+
+
 @pytest.mark.parametrize("workflow_path", [WORKFLOW, DEV_WORKFLOW])
 def test_image_preflight_failure_blocks_migrations_and_deployment(
     workflow_path: Path,

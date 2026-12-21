@@ -86,8 +86,9 @@ historical source ref. Do not dispatch **Deploy to Prod** from `main`: it would
 apply that branch's unreleased deployment scripts and infrastructure to production.
 The workflow checks the image's source commit label and baked-in
 build identity, uses that commit's migrations and frontend, and uses the
-selected workflow branch's deployment scripts and infrastructure. These
-metadata checks do not prove the image implements the version endpoint; the
+selected workflow branch's deployment scripts and infrastructure. Production
+also requires the selected source commit to be in the history of `production`.
+These metadata checks do not prove the image implements the version endpoint; the
 post-deployment check verifies its response. SHA tags are for traceability and
 may move on a rebuild.
 
