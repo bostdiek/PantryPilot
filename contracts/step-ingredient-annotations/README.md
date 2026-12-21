@@ -12,7 +12,7 @@ This folder defines what a step amount reminder is before storage, prompts, vali
 |------|---------|
 | [schemas/snapshot.v1.schema.json](schemas/snapshot.v1.schema.json) | Source snapshot: the only recipe data a model sees |
 | [schemas/output-quantity.v1.schema.json](schemas/output-quantity.v1.schema.json) | Selected model output: amounts plus provenance for each step |
-| [examples/v1.json](examples/v1.json) | 30 development cases with expected portions, step results, and visible rows |
+| [examples/v1.json](examples/v1.json) | 31 development cases with expected portions, step results, and visible rows |
 | [examples/v1-outputs.json](examples/v1-outputs.json) | A valid model output for every case, plus labelled invalid outputs for the validator (#709) |
 | [probe/](probe/README.md) | Feasibility probe record, including the rejected Candidate B schema |
 
@@ -66,6 +66,8 @@ Quantities in portions and visible rows are canonical rational strings: an integ
    * `invalid_input`
 
    Allocations are accepted in step order. When a step's allocation would push an ingredient past its listed total, that step is withheld with `quantity_conflict`, along with every later step that allocates the same ingredient. Earlier allocations stand. Conflicting numbers are never stored as amounts.
+
+   A withheld step still records the allocations it can resolve. In "Add 1/4 cup sugar and a little oil", the oil split is unknown, so the step is withheld, but its 1/4 cup of sugar is recorded so that a later "remaining sugar" is 3/4 cup. Recorded items on a withheld step are never shown. A remainder after an allocation that can't be resolved is itself withheld with `ambiguous_allocation`.
 7. **Informational warnings** don't withhold a step:
 
    * `prepared_mixture`: a mixture made earlier is reused. That is not a fresh allocation of its ingredients.
@@ -109,7 +111,7 @@ The model's numbers are claims. The application trusts none of them until it has
 The validator (#709) applies these checks. A schema failure, a step list that doesn't match the snapshot, or an unknown ref rejects the whole output. Any other failure withholds the affected step.
 
 1. The output matches the schema, and its steps are exactly the snapshot steps, in order.
-2. Every `ingredient_ref` exists in the snapshot. Every evidence quote appears verbatim in its step.
+2. Every `ingredient_ref` exists in the snapshot. Every evidence quote appears verbatim in its step. Within one item, each quote is matched to the earliest occurrence of that text that the item hasn't already used, so an item can't quote a phrase more often than the step contains it. Different items may quote the same occurrence, such as a shared group phrase.
 3. Each `unit` equals the listed unit.
 4. Each `quantity` equals the amount derived from its provenance, using exact rationals:
    * `total`: the listed quantity
@@ -117,10 +119,16 @@ The validator (#709) applies these checks. A schema failure, a step list that do
    * `fraction` and `equal_split`: the listed quantity times `fraction`
    * `remainder`: the listed quantity minus the portions in `after_portions`
 
-   A remainder may only name earlier portions of the same ingredient. Cycles are invalid.
+   The operands must come from the text, not only from the model:
+
+   * A `fraction` basis needs an evidence quote that states that fraction, either as a number (`1/3`) or as a word the validator recognizes (`half`, `a third`, `a quarter`, `two thirds`, `three quarters`).
+   * An `equal_split` basis needs the same step or an earlier step to split that ingredient into N equal portions, and `fraction` must be 1/N.
+   * A `remainder` lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, including portions recorded on withheld steps, and nothing else. Cycles are invalid.
+
+   An operand the validator can't find in the text withholds the step.
 5. A `portion_id` refers to one ingredient and one quantity everywhere it appears.
 6. Allocations are checked in step order (policy rule 6).
-7. State rules: `withheld` and `none` steps carry no items. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`.
+7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`.
 8. A reminder whose evidence names neither its ingredient nor a portion or group the recipe defines, such as "one portion" after "split the sugar into two equal portions", is an inferred group. It needs `inferred_group` (policy rule 5).
 
 Visible rows are the unstated items on `add` steps that pass every check.
@@ -139,7 +147,7 @@ Candidate B had the model return amount expressions (allocation events, amount k
 | Stick vs. tablespoons: list amount shown, no conversion | 09 |
 | Remainder, fraction, equal split | 10, 11, 14, 19 |
 | Repeated quarter cups in one step | 14 |
-| Unknown split ("a little", "divided") | 12, 13 |
+| Unknown split ("a little", "divided") | 12, 13, 31 |
 | Reused prepared mixture | 15 |
 | Inferred vs. defined ingredient group | 16, 17 |
 | Over-allocation: earlier allocation stands, overflowing step withheld | 20, 24 |
@@ -148,8 +156,9 @@ Candidate B had the model return amount expressions (allocation events, amount k
 | Unlisted ingredient beside a listed one | 23 |
 | Missing steps, negative quantity, no ingredient use | 25-27 |
 | Embedded directives, explicit omission | 28-30 |
-| Withheld step beside a settled step in one recipe | 20 |
+| Withheld step beside a settled step in one recipe | 20, 31 |
+| Withheld step that still records a known allocation | 31 |
 
 ## Example review status
 
-Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 30 answers. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.
+Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 31 answers. Case 31 was added after the probe, from pull request review. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.

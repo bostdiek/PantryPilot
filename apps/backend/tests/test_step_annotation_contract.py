@@ -188,8 +188,8 @@ CASES = [Case.model_validate(c) for c in DOC["cases"]]
 SNAPSHOT_SCHEMA = _load(SCHEMA_DIR / "snapshot.v1.schema.json")
 
 
-def test_examples_cover_the_thirty_dev_cases_without_claiming_approval() -> None:
-    assert [c.id for c in CASES] == [f"{i:02d}" for i in range(1, 31)]
+def test_examples_cover_the_dev_cases_without_claiming_approval() -> None:
+    assert [c.id for c in CASES] == [f"{i:02d}" for i in range(1, 32)]
     assert DOC["set"] == "dev"
     assert DOC["heldout"]["status"] == "not-registered"
     # Widening this set needs the recipe owner's review, not just an edit.
@@ -269,7 +269,7 @@ def test_expected_result_is_consistent_with_its_snapshot(case: Case) -> None:
         text = step_text[step.step_ref]
         withholding = WITHHOLDING_WARNINGS & set(step.warnings)
         assert (step.state == "withheld") == bool(withholding), step
-        if step.state in ("withheld", "none"):
+        if step.state == "none":
             assert step.reminders == []
         if step.state == "add":
             assert any(not r.stated for r in step.reminders)
@@ -278,8 +278,10 @@ def test_expected_result_is_consistent_with_its_snapshot(case: Case) -> None:
         for reminder in step.reminders:
             assert reminder.portion_id in portions
             used_portions.add(reminder.portion_id)
-            for span in reminder.evidence:
-                assert text[span.start : span.start + len(span.quote)] == span.quote
+            quotes = [span.quote for span in reminder.evidence]
+            assert [span.start for span in reminder.evidence] == _occurrences(
+                text, quotes
+            )
 
     assert used_portions == set(portions)
 
@@ -304,6 +306,16 @@ def test_visible_rows_are_the_unstated_reminders_on_add_steps(case: Case) -> Non
         if not r.stated
     ]
     assert case.expected.visible_rows == derived
+
+
+def test_withheld_step_keeps_its_known_allocation_for_a_later_remainder() -> None:
+    case = next(c for c in CASES if c.id == "31")
+    assert [s.state for s in case.expected.steps] == ["withheld", "add", "withheld"]
+    assert [r.portion_id for r in case.expected.steps[0].reminders] == ["p1"]
+    assert [
+        (r.step_ref, r.quantity, r.unit, r.qualifier)
+        for r in case.expected.visible_rows
+    ] == [("s2", "3/4", "cup", "remaining")]
 
 
 def test_preparation_and_later_use_share_one_portion() -> None:
@@ -339,6 +351,92 @@ def test_owner_reviewed_policy_cases(
     ] == visible
 
 
+FRACTION_WORDS = {
+    "half": Fraction(1, 2),
+    "a third": Fraction(1, 3),
+    "a quarter": Fraction(1, 4),
+    "two thirds": Fraction(2, 3),
+    "three quarters": Fraction(3, 4),
+}
+SPLIT_COUNTS = {"two": 2, "three": 3, "four": 4}
+NUMERIC_FRACTION = re.compile(r"\b([1-9][0-9]*)/([1-9][0-9]*)\b")
+SPLIT_PHRASE = re.compile(r"\binto (two|three|four|[2-9]) equal (?:portions|parts)\b")
+
+
+def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
+    """Match each quote to the earliest occurrence the item hasn't used yet."""
+    starts: list[int] = []
+    for quote in quotes:
+        start = text.find(quote)
+        while start in starts:
+            start = text.find(quote, start + 1)
+        if start < 0:
+            return None
+        starts.append(start)
+    return starts
+
+
+def _stated_fractions(quote: str) -> set[Fraction]:
+    found = {f for word, f in FRACTION_WORDS.items() if word in quote}
+    found |= {Fraction(int(n), int(d)) for n, d in NUMERIC_FRACTION.findall(quote)}
+    return found
+
+
+def _provenance_error(
+    item: dict[str, Any],
+    texts_so_far: list[str],
+    name: str,
+    recorded: list[tuple[str, str]],
+) -> str | None:
+    prov = item["provenance"]
+    if prov["basis"] == "fraction":
+        quotes = [e["quote"] for e in item["evidence"]]
+        stated = set().union(*(_stated_fractions(q) for q in quotes))
+        if Fraction(prov["fraction"]) not in stated:
+            return "grounding"
+    if prov["basis"] == "equal_split":
+        counts = {
+            SPLIT_COUNTS.get(m.group(1)) or int(m.group(1))
+            for t in texts_so_far
+            if name in t
+            for m in SPLIT_PHRASE.finditer(t)
+        }
+        if Fraction(prov["fraction"]) not in {Fraction(1, c) for c in counts}:
+            return "grounding"
+    if prov["basis"] == "remainder":
+        earlier = list(
+            dict.fromkeys(p for r, p in recorded if r == item["ingredient_ref"])
+        )
+        if prov["after_portions"] != earlier:
+            return "remainder_dependencies"
+    return None
+
+
+def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
+    """Reference checks for the evidence, grounding, remainder, and state rules."""
+    texts = [s["text"] for s in case.snapshot["steps"]]
+    names = {i["ref"]: i["name"] for i in case.snapshot["ingredients"]}
+    errors: dict[str, list[str]] = {
+        "evidence": [],
+        "grounding": [],
+        "remainder_dependencies": [],
+        "state": [],
+    }
+    recorded: list[tuple[str, str]] = []
+    for n, step in enumerate(output["steps"]):
+        if step["state"] == "none" and step["items"]:
+            errors["state"].append(step["step_ref"])
+        for item in step["items"]:
+            ref, pid = item["ingredient_ref"], item["portion_id"]
+            if _occurrences(texts[n], [e["quote"] for e in item["evidence"]]) is None:
+                errors["evidence"].append(pid)
+            rule = _provenance_error(item, texts[: n + 1], names[ref], recorded)
+            if rule:
+                errors[rule].append(pid)
+            recorded.append((ref, pid))
+    return errors
+
+
 OUTPUTS = _load(OUTPUTS_PATH)
 OUTPUT_SCHEMA = _load(SCHEMA_DIR / "output-quantity.v1.schema.json")
 CASES_BY_ID = {c.id: c for c in CASES}
@@ -351,6 +449,7 @@ def test_valid_model_output_conforms_and_matches_the_expected_result(
     case = CASES_BY_ID[entry["case"]]
     output = entry["output"]
     assert _validate(output, OUTPUT_SCHEMA) == []
+    assert all(v == [] for v in _output_rule_errors(output, case).values())
     assert output["warnings"] == case.expected.case_warnings
     portions = {p.id: p for p in case.expected.portions}
     assert len(output["steps"]) == len(case.expected.steps)
@@ -391,3 +490,11 @@ def test_invalid_model_output_fails_only_where_labelled(entry: dict[str, Any]) -
     # that the validator (#709) has to reject on its own.
     schema_errors = _validate(entry["output"], OUTPUT_SCHEMA)
     assert bool(schema_errors) == (entry["violation"] == "schema"), schema_errors
+    if entry["violation"] in (
+        "evidence",
+        "grounding",
+        "remainder_dependencies",
+        "state",
+    ):
+        rule_errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
+        assert rule_errors[entry["violation"]], rule_errors
