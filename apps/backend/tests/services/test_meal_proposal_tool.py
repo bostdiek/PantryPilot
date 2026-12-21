@@ -13,8 +13,8 @@ import pytest
 from pydantic_ai import models
 from sqlalchemy.exc import OperationalError
 
-from services.chat_agent.tools.meal_proposals import tool_propose_meal_for_day
 from services.chat_agent.tool_recovery import is_failure_result, resilient_read_tool
+from services.chat_agent.tools.meal_proposals import tool_propose_meal_for_day
 
 
 # Block any real model requests in tests
