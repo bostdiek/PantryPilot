@@ -1697,6 +1697,8 @@ export const useChatStore = create<ChatState>()(
                       conversationId
                     ].map((terminal) =>
                       !terminal.serverUserId &&
+                      !terminal.serverAssistantId &&
+                      terminal.assistant.isLocalOnly !== false &&
                       !terminal.nextServerAssistantId &&
                       terminal.user.content === trimmed
                         ? { ...terminal, ambiguous: true }

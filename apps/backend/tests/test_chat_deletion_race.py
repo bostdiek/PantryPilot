@@ -13,9 +13,15 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from api.v1.chat import _get_or_create_conversation, delete_conversation
+from api.v1.chat import (
+    _get_or_create_conversation,
+    _lock_owned_recipe,
+    _persist_contextual_conversation,
+    delete_conversation,
+)
 from models.base import Base
 from models.chat_conversations import ChatConversation, DeletedChatConversation
+from models.recipes_names import Recipe
 from models.users import User
 
 
@@ -119,6 +125,39 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
                     session, conversation_id=conversation_id, current_user=user
                 )
             assert late.value.status_code == 404
+
+        recipe_id = uuid4()
+        recipe_conversation_id = uuid4()
+        async with sessions() as session:
+            session.add(Recipe(id=recipe_id, user_id=user_id, name="Test recipe"))
+            await session.flush()
+            session.add(
+                ChatConversation(
+                    id=recipe_conversation_id,
+                    user_id=user_id,
+                    recipe_id=recipe_id,
+                    is_current_for_recipe=False,
+                )
+            )
+            await session.commit()
+
+        async with sessions() as creator, sessions() as deleter:
+            recipe = await _lock_owned_recipe(
+                creator, recipe_id=recipe_id, user_id=user_id
+            )
+            assert recipe is not None
+            deletion = asyncio.create_task(
+                delete_conversation(recipe_conversation_id, user, deleter)
+            )
+            await asyncio.sleep(0.1)
+            assert not deletion.done()
+            await asyncio.wait_for(
+                _persist_contextual_conversation(
+                    creator, recipe=recipe, user_id=user_id
+                ),
+                timeout=5,
+            )
+            await asyncio.wait_for(deletion, timeout=5)
     finally:
         await engine.dispose()
         async with admin.begin() as connection:

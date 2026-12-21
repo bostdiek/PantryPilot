@@ -286,6 +286,52 @@ describe('useChatStore', () => {
     }
   );
 
+  test('reconciles an identical retry after a failed reply with a known server ID', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    useChatStore.setState({
+      conversations: [
+        { id: 'c', title: 'Chat', createdAt, lastMessageAt: createdAt },
+      ],
+      activeConversationId: 'c',
+    });
+    mocks.streamChatMessage
+      .mockImplementationOnce(async (_id, _text, callbacks) => {
+        callbacks.onDelta?.('First partial', 'reply-1');
+        callbacks.onError?.('failed', 'First failure');
+      })
+      .mockImplementationOnce(async (_id, _text, callbacks) => {
+        callbacks.onError?.('failed', 'Retry failure');
+      });
+    await useChatStore.getState().sendMessage('repeat');
+    await useChatStore.getState().sendMessage('repeat');
+    const server = (id: string, role: 'user' | 'assistant') => ({
+      id,
+      role,
+      content_blocks: role === 'user' ? [{ type: 'text', text: 'repeat' }] : [],
+      created_at: createdAt,
+    });
+    mocks.fetchMessages.mockResolvedValue({
+      messages: [
+        server('user-1', 'user'),
+        server('reply-1', 'assistant'),
+        server('user-2', 'user'),
+        server('reply-2', 'assistant'),
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(messages.map((message) => message.id)).toEqual([
+      'user-1',
+      'reply-1',
+      'user-2',
+      'reply-2',
+    ]);
+    expect(messages[1].streamError).toBe('First failure');
+    expect(messages[3].streamError).toBe('Retry failure');
+  });
+
   test('keeps indistinguishable failed retries as separate local turns', async () => {
     const mocks = await getMocks();
     const createdAt = '2026-01-01T00:00:00Z';

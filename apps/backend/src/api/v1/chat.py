@@ -1255,7 +1255,9 @@ def _generate_conversation_title() -> str:
 
 async def _lock_chat_owner(db: AsyncSession, user_id: UUID) -> None:
     """Serialize creation and deletion, including requests for absent IDs."""
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    await db.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
 
 
 async def _get_or_create_conversation(
