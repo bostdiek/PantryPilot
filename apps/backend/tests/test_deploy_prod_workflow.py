@@ -85,6 +85,17 @@ def test_given_migration_gate_then_existing_vault_and_trigger_are_preserved() ->
     assert any("upgrade head" in step.get("run", "") for step in migration["steps"])
 
 
+def test_production_image_preflight_limits_manual_dispatch_to_production() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text())
+    assert workflow[True]["workflow_run"]["branches"] == ["production"]
+    assert " ".join(workflow["jobs"]["resolve-image"]["if"].split()) == (
+        "(github.event_name == 'workflow_dispatch' && "
+        "github.ref == 'refs/heads/production') || "
+        "(github.event_name == 'workflow_run' && "
+        "github.event.workflow_run.conclusion == 'success')"
+    )
+
+
 @pytest.mark.parametrize("workflow_path", [WORKFLOW, DEV_WORKFLOW])
 def test_image_preflight_failure_blocks_migrations_and_deployment(
     workflow_path: Path,

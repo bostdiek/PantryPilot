@@ -34,7 +34,7 @@ jobs:
     name: Validate Backend Image
     runs-on: ubuntu-latest
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/production') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     environment: prod
     permissions:
