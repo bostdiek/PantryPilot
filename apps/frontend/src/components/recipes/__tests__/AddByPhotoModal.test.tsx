@@ -96,7 +96,9 @@ describe('AddByPhotoModal (focused)', () => {
     expect(cameraClick).toHaveBeenCalledTimes(1);
     await user.upload(cameraInput, second);
 
-    await user.click(screen.getByRole('button', { name: /open file chooser/i }));
+    await user.click(
+      screen.getByRole('button', { name: /open file chooser/i })
+    );
     expect(fileClick).toHaveBeenCalledTimes(1);
     await user.upload(fileInput, third);
 
