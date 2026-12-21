@@ -131,6 +131,7 @@ function GroceryListPage() {
     null
   );
   const manualCopyRef = useRef<HTMLTextAreaElement>(null);
+  const latestCopyRequestRef = useRef(0);
 
   const {
     data: groceryList,
@@ -193,6 +194,10 @@ function GroceryListPage() {
     }
 
     const listText = formatPlainTextList(listToCopy.ingredients);
+    const copyRequestId = latestCopyRequestRef.current + 1;
+    latestCopyRequestRef.current = copyRequestId;
+    const isLatestCopyRequest = () =>
+      latestCopyRequestRef.current === copyRequestId;
 
     setCopyResult(null);
     setCopyingList(listToCopy);
@@ -203,11 +208,17 @@ function GroceryListPage() {
       }
 
       await navigator.clipboard.writeText(listText);
-      setCopyResult({ list: listToCopy, status: 'copied', text: '' });
+      if (isLatestCopyRequest()) {
+        setCopyResult({ list: listToCopy, status: 'copied', text: '' });
+      }
     } catch {
-      setCopyResult({ list: listToCopy, status: 'failed', text: listText });
+      if (isLatestCopyRequest()) {
+        setCopyResult({ list: listToCopy, status: 'failed', text: listText });
+      }
     } finally {
-      setCopyingList((current) => (current === listToCopy ? null : current));
+      if (isLatestCopyRequest()) {
+        setCopyingList(null);
+      }
     }
   };
 

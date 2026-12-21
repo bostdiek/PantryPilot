@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -321,6 +327,71 @@ describe('GroceryListPage', () => {
         name: 'Grocery list text to copy manually',
       })
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps the latest copy fallback when an older copy finishes later', async () => {
+    let resolveFirstWrite: (() => void) | undefined;
+    const writeText = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveFirstWrite = resolve;
+          })
+      )
+      .mockRejectedValueOnce(new Error('Denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const firstList = {
+      start_date: '2024-01-01',
+      end_date: '2024-01-07',
+      ingredients: [
+        {
+          id: '1',
+          name: 'Tomatoes',
+          quantity_value: 2,
+          quantity_unit: 'cups',
+          recipes: ['Pasta'],
+        },
+      ],
+      total_meals: 1,
+    };
+    vi.mocked(groceryListsApi.generateGroceryList)
+      .mockResolvedValueOnce(firstList)
+      .mockResolvedValueOnce({
+        ...firstList,
+        ingredients: [{ ...firstList.ingredients[0], name: 'Carrots' }],
+      });
+
+    render(<GroceryListPage />, { wrapper: Wrapper });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy list' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Update Grocery List' })
+    );
+    expect(await screen.findByText('Carrots')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy list' }));
+    const manualCopyField = (await screen.findByRole('textbox', {
+      name: 'Grocery list text to copy manually',
+    })) as HTMLTextAreaElement;
+    expect(manualCopyField.value).toBe('Carrots (2 cups)');
+
+    await act(async () => {
+      resolveFirstWrite?.();
+    });
+
+    expect(
+      screen.getByRole('textbox', {
+        name: 'Grocery list text to copy manually',
+      })
+    ).toHaveValue('Carrots (2 cups)');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('displays empty state when no ingredients found', async () => {
