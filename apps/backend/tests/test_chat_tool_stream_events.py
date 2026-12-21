@@ -148,6 +148,36 @@ def test_discarded_proposal_notice_requires_matching_tool_card(
         assert "alternative" in message.blocks[0].text
 
 
+@pytest.mark.parametrize("valid_id", [True, False])
+def test_discarded_proposal_uses_canonical_uuid_matching(valid_id: bool) -> None:
+    recipe_id = uuid4()
+    message = AssistantMessage(
+        blocks=[
+            MealProposalBlock(
+                type="meal_proposal",
+                proposal_id="proposal-1",
+                date="2026-02-02",
+                day_label="Monday",
+                existing_recipe={
+                    "id": recipe_id.hex if valid_id else "malformed",
+                    "title": "Recipe",
+                },
+            )
+        ]
+    )
+    _discard_unvalidated_recipe_proposals(
+        message,
+        [
+            {
+                "type": "meal_proposal",
+                "date": "2026-02-02",
+                "existing_recipe": {"id": str(recipe_id)},
+            }
+        ],
+    )
+    assert bool(message.blocks) is not valid_id
+
+
 @pytest.mark.parametrize(
     ("rejected", "has_card", "expected_fallback"),
     [(True, False, True), (True, True, False), (False, False, False)],
@@ -162,6 +192,15 @@ def test_rejected_proposal_fallback_only_for_empty_response(
     if expected_fallback:
         assert isinstance(message.blocks[0], TextBlock)
         assert "alternative" in message.blocks[0].text
+
+
+def test_unrelated_recipe_card_does_not_hide_rejection() -> None:
+    message = AssistantMessage(blocks=[])
+    _add_rejected_proposal_fallback(
+        message, [{"type": "recipe_card", "title": "Other recipe"}], True
+    )
+    assert isinstance(message.blocks[0], TextBlock)
+    assert "alternative" in message.blocks[0].text
 
 
 @pytest.mark.asyncio

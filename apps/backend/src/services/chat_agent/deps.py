@@ -70,11 +70,16 @@ class ChatAgentDeps:
 
     @asynccontextmanager
     async def use_isolated_db(self) -> AsyncIterator[AsyncSession]:
-        """Keep read failures from rolling back the request session."""
-        bind = self.db.bind
-        if bind is None:
-            raise RuntimeError("The chat database session has no bind")
-        if isinstance(bind, AsyncConnection):
-            bind = bind.engine
-        async with AsyncSession(bind=bind, expire_on_commit=False) as session:
-            yield session
+        """Release shared read connections before an isolated lookup."""
+        async with self.db_lock:
+            if self.db.new or self.db.dirty or self.db.deleted:
+                raise RuntimeError("Cannot isolate a lookup with pending changes")
+            bind = self.db.bind
+            if bind is None:
+                raise RuntimeError("The chat database session has no bind")
+            if isinstance(bind, AsyncConnection):
+                bind = bind.engine
+            if self.db.in_transaction():
+                await self.db.commit()
+            async with AsyncSession(bind=bind, expire_on_commit=False) as session:
+                yield session

@@ -273,6 +273,25 @@ describe('MealProposalBlock', () => {
 
       alertSpy.mockRestore();
     });
+
+    it('allows retrying a route-level 404', async () => {
+      mockCreateMealEntry.mockRejectedValueOnce(
+        new ApiErrorImpl('Not Found', 404, 'http_error')
+      );
+      const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+      const block: MealProposalBlockType = {
+        ...baseBlock,
+        existing_recipe: { id: 'recipe-123', title: 'Classic Lasagna' },
+      };
+
+      renderWithRouter(<MealProposalBlock block={block} />);
+      await userEvent.click(screen.getByRole('button', { name: /Accept/i }));
+
+      await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+      expect(screen.getByRole('button', { name: /Accept/i })).toBeEnabled();
+      expect(screen.queryByText(/recipe is no longer available/i)).toBeNull();
+      alertSpy.mockRestore();
+    });
   });
 
   describe('new recipe interactions', () => {

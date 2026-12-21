@@ -1424,15 +1424,24 @@ def _truncate_large_fields_for_sse(
     return sse_safe_result
 
 
+def _proposal_recipe_uuid(value: object) -> UUID | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
 def _discard_unvalidated_recipe_proposals(
     message: AssistantMessage, tool_blocks: list[dict[str, Any]]
 ) -> None:
     validated = {
-        (block.get("date"), recipe["id"].lower())
+        (block.get("date"), recipe_id)
         for block in tool_blocks
         if block.get("type") == "meal_proposal"
         and isinstance((recipe := block.get("existing_recipe")), dict)
-        and isinstance(recipe.get("id"), str)
+        and (recipe_id := _proposal_recipe_uuid(recipe.get("id"))) is not None
     }
     discarded = [
         block
@@ -1441,7 +1450,7 @@ def _discard_unvalidated_recipe_proposals(
     ]
     message.blocks = [block for block in message.blocks if block not in discarded]
     if any(
-        (block.date, block.existing_recipe.id.lower()) not in validated
+        (block.date, _proposal_recipe_uuid(block.existing_recipe.id)) not in validated
         for block in discarded
         if block.existing_recipe is not None
     ):
@@ -1457,7 +1466,9 @@ def _discard_unvalidated_recipe_proposals(
 def _add_rejected_proposal_fallback(
     message: AssistantMessage, tool_blocks: list[dict[str, Any]], rejected: bool
 ) -> None:
-    if not rejected or tool_blocks:
+    if not rejected or any(
+        block.get("type") == "meal_proposal" for block in tool_blocks
+    ):
         return
     if any(
         not isinstance(block, TextBlock)

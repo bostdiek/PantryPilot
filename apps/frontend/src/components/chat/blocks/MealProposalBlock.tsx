@@ -164,7 +164,11 @@ export function MealProposalBlock({ block }: MealProposalBlockProps) {
           `Added to your meal plan for ${block.day_label} (${block.date}). What day should we plan next?`
         );
     } catch (error) {
-      if (error instanceof ApiErrorImpl && error.status === 404) {
+      if (
+        error instanceof ApiErrorImpl &&
+        error.status === 404 &&
+        error.message === 'Recipe not found'
+      ) {
         console.warn(
           'meal_proposal_acceptance_failed reason=recipe_unavailable'
         );
