@@ -139,6 +139,31 @@ describe('AssistantPage', () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
+  test('announces an already-streaming reply when returning to its conversation', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'Dinner', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      isStreaming: true,
+      streamingConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            isStreaming: true,
+          },
+        ],
+      },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+  });
   test('continues a single reply across navigation before, during, and after streaming', async () => {
     let callbacks: ChatStreamCallbacks = {};
     let finishStream = () => {};

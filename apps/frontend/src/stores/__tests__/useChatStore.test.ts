@@ -104,6 +104,396 @@ describe('useChatStore', () => {
     expect(result.current.messagesByConversationId).toEqual({});
   });
 
+  test('ignores conversation and message responses from a previous login', async () => {
+    const mocks = await getMocks();
+    let resolveList!: (value: unknown) => void;
+    let resolveMessages!: (value: unknown) => void;
+    mocks.fetchConversations.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve;
+        })
+    );
+    mocks.fetchMessages.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveMessages = resolve;
+        })
+    );
+    const userA = { id: 'a', username: 'a', email: 'a@example.com' };
+    const userB = { id: 'b', username: 'b', email: 'b@example.com' };
+    useAuthStore.setState({ token: 'a', user: userA });
+    const list = useChatStore.getState().loadConversations();
+    const history = useChatStore.getState().loadMessages('old');
+    useAuthStore.setState({ token: null, user: null });
+    useAuthStore.setState({ token: 'b', user: userB });
+    resolveList({
+      conversations: [
+        {
+          id: 'old',
+          title: 'Private',
+          created_at: new Date().toISOString(),
+          last_activity_at: new Date().toISOString(),
+        },
+      ],
+    });
+    resolveMessages({
+      messages: [
+        {
+          id: 'private',
+          role: 'user',
+          content_blocks: [{ type: 'text', text: 'Private' }],
+          created_at: new Date().toISOString(),
+        },
+      ],
+      has_more: false,
+    });
+    await Promise.all([list, history]);
+    expect(useChatStore.getState().conversations).toEqual([]);
+    expect(useChatStore.getState().messagesByConversationId).toEqual({});
+    useAuthStore.setState({ token: null, user: null });
+  });
+
+  test('ignores late stream callbacks after completion and logout', async () => {
+    const mocks = await getMocks();
+    let callbacks: ChatStreamCallbacks = {};
+    let finish!: () => void;
+    mocks.streamChatMessage.mockImplementation(
+      async (_id, _text, value: ChatStreamCallbacks) => {
+        callbacks = value;
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      }
+    );
+    useAuthStore.setState({
+      token: 'a',
+      user: { id: 'a', username: 'a', email: 'a@example.com' },
+    });
+    await useChatStore.getState().createConversation('Private');
+    const request = useChatStore.getState().sendMessage('Hello');
+    callbacks.onComplete?.('reply');
+    useAuthStore.setState({ token: null, user: null });
+    useAuthStore.setState({
+      token: 'b',
+      user: { id: 'b', username: 'b', email: 'b@example.com' },
+    });
+    callbacks.onDelta?.('late private content', 'reply');
+    callbacks.onComplete?.('reply');
+    finish();
+    await request;
+    expect(useChatStore.getState().messagesByConversationId).toEqual({});
+    expect(useChatStore.getState().streamingMessageId).toBeNull();
+    useAuthStore.setState({ token: null, user: null });
+  });
+
+  test('does not expose a cached account until the profile verifies its owner', async () => {
+    const userB = { id: 'b', username: 'b', email: 'b@example.com' };
+    useAuthStore.setState({ token: 'b', user: null });
+    localStorage.setItem(
+      'chat',
+      JSON.stringify({
+        version: 1,
+        state: {
+          accountId: 'a',
+          conversations: [
+            {
+              id: 'a-chat',
+              title: 'Private',
+              createdAt: '2026-01-01',
+              lastMessageAt: '2026-01-01',
+            },
+          ],
+        },
+      })
+    );
+    await useChatStore.persist.rehydrate();
+    expect(useChatStore.getState().accountId).toBe('a');
+    expect(useChatStore.getState().hasHydrated).toBe(false);
+    useAuthStore.setState({ user: userB });
+    expect(useChatStore.getState().conversations).toEqual([]);
+    expect(useChatStore.getState().accountId).toBe('b');
+    expect(useChatStore.getState().hasHydrated).toBe(true);
+    useAuthStore.setState({ token: null, user: null });
+  });
+
+  test('preserves a hydrated cache when its profile loads for the same account', async () => {
+    const userA = { id: 'a', username: 'a', email: 'a@example.com' };
+    useAuthStore.setState({ token: 'a', user: null });
+    localStorage.setItem(
+      'chat',
+      JSON.stringify({
+        version: 1,
+        state: {
+          accountId: 'a',
+          conversations: [
+            {
+              id: 'a-chat',
+              title: 'Private',
+              createdAt: '2026-01-01',
+              lastMessageAt: '2026-01-01',
+            },
+          ],
+        },
+      })
+    );
+    await useChatStore.persist.rehydrate();
+    expect(useChatStore.getState().hasHydrated).toBe(false);
+    useAuthStore.setState({ user: userA });
+    expect(useChatStore.getState().conversations).toEqual([
+      {
+        id: 'a-chat',
+        title: 'Private',
+        createdAt: '2026-01-01',
+        lastMessageAt: '2026-01-01',
+      },
+    ]);
+    expect(useChatStore.getState().hasHydrated).toBe(true);
+    useAuthStore.setState({ token: null, user: null });
+  });
+
+  test('retains a missing streaming draft once and sorts it with server chats', async () => {
+    const mocks = await getMocks();
+    const abort = new AbortController();
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'draft',
+          title: 'Draft',
+          createdAt: '2026-01-01T00:00:00Z',
+          lastMessageAt: '2026-01-01T00:00:00Z',
+          isLocalOnly: true,
+        },
+      ],
+      activeConversationId: 'draft',
+      streamingConversationId: 'draft',
+      streamingMessageId: 'reply',
+      isStreaming: true,
+      _abortController: abort,
+      pendingHistoryByConversationId: { draft: null },
+    });
+
+    mocks.fetchConversations.mockResolvedValue({
+      conversations: [
+        {
+          id: 'newer',
+          title: 'Newer',
+          created_at: '2026-01-02T00:00:00Z',
+          last_activity_at: '2026-01-02T00:00:00Z',
+        },
+      ],
+    });
+    await useChatStore.getState().loadConversations();
+    expect(useChatStore.getState().conversations.map((c) => c.id)).toEqual([
+      'newer',
+      'draft',
+    ]);
+    expect(abort.signal.aborted).toBe(false);
+    useChatStore.getState().cancelPendingAssistantReply();
+  });
+
+  test('keeps a failed turn attached to its original server IDs after a repeated prompt', async () => {
+    const mocks = await getMocks();
+    const now = '2026-01-01T00:00:00Z';
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'yes',
+      createdAt: now,
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      blocks: [],
+      streamError: 'Failed',
+      createdAt: now,
+    };
+    useChatStore.setState({
+      messagesByConversationId: { c: [user, assistant] },
+      pendingHistoryByConversationId: { c: null },
+      terminalHistoryByConversationId: { c: [{ user, assistant }] },
+    });
+    const message = (id: string, role: 'user' | 'assistant', text: string) => ({
+      id,
+      role,
+      content_blocks: text ? [{ type: 'text', text }] : [],
+      created_at: now,
+    });
+    const original = [
+      message('user-1', 'user', 'yes'),
+      message('reply-1', 'assistant', ''),
+    ];
+    mocks.fetchMessages.mockResolvedValueOnce({
+      messages: original,
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    mocks.fetchMessages.mockResolvedValueOnce({
+      messages: [
+        ...original,
+        message('user-2', 'user', 'yes'),
+        message('reply-2', 'assistant', 'Success'),
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(messages.find((item) => item.id === 'reply-1')?.streamError).toBe(
+      'Failed'
+    );
+    expect(
+      messages.find((item) => item.id === 'reply-2')?.streamError
+    ).toBeUndefined();
+  });
+
+  test('keeps an unsaved terminal turn before newer server messages', async () => {
+    const mocks = await getMocks();
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'offline',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      blocks: [],
+      streamError: 'Offline',
+      createdAt: user.createdAt,
+    };
+    useChatStore.setState({
+      messagesByConversationId: { c: [user, assistant] },
+      terminalHistoryByConversationId: { c: [{ user, assistant }] },
+    });
+
+    mocks.fetchMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'later',
+          role: 'user',
+          content_blocks: [{ type: 'text', text: 'next' }],
+          created_at: '2026-01-01T00:01:00Z',
+        },
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    expect(
+      useChatStore.getState().messagesByConversationId.c.map((item) => item.id)
+    ).toEqual(['local-user', 'local-reply', 'later']);
+  });
+
+  test('does not attach an unsaved failure to a later identical prompt', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'yes',
+      createdAt,
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      blocks: [],
+      streamError: 'Offline',
+      createdAt,
+    };
+    useChatStore.setState({
+      messagesByConversationId: { c: [user, assistant] },
+      terminalHistoryByConversationId: {
+        c: [{ user, assistant, nextServerAssistantId: 'later-reply' }],
+      },
+    });
+
+    mocks.fetchMessages.mockResolvedValue({
+      messages: [
+        {
+          id: 'later-user',
+          role: 'user',
+          content_blocks: [{ type: 'text', text: 'yes' }],
+          created_at: '2026-01-01T00:01:00Z',
+        },
+        {
+          id: 'later-reply',
+          role: 'assistant',
+          content_blocks: [{ type: 'text', text: 'Success' }],
+          created_at: '2026-01-01T00:01:01Z',
+        },
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(messages.map((message) => message.id)).toEqual([
+      'local-user',
+      'local-reply',
+      'later-user',
+      'later-reply',
+    ]);
+    expect(
+      messages.find((message) => message.id === 'later-reply')?.streamError
+    ).toBeUndefined();
+  });
+  test('matches a repeated failed prompt after its previously saved turn', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'yes',
+      createdAt,
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      blocks: [],
+      streamError: 'Failed',
+      createdAt,
+    };
+    useChatStore.setState({
+      messagesByConversationId: { c: [user, assistant] },
+      terminalHistoryByConversationId: {
+        c: [{ user, assistant, previousMessageId: 'old-reply' }],
+      },
+    });
+    const serverMessage = (
+      id: string,
+      role: 'user' | 'assistant',
+      text: string
+    ) => ({
+      id,
+      role,
+      content_blocks: text ? [{ type: 'text', text }] : [],
+      created_at: createdAt,
+    });
+    mocks.fetchMessages.mockResolvedValue({
+      messages: [
+        serverMessage('old-user', 'user', 'yes'),
+        serverMessage('old-reply', 'assistant', 'Earlier'),
+        serverMessage('new-user', 'user', 'yes'),
+        serverMessage('new-reply', 'assistant', ''),
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(
+      messages.find((message) => message.id === 'old-reply')?.streamError
+    ).toBeUndefined();
+    expect(
+      messages.find((message) => message.id === 'new-reply')?.streamError
+    ).toBe('Failed');
+  });
+
   test('createConversation adds a new conversation and selects it', async () => {
     const { result } = renderHook(() => useChatStore());
 
@@ -824,6 +1214,108 @@ describe('useChatStore', () => {
       'recipe-recovered',
       expect.any(Number)
     );
+  });
+
+  test('unconfirms an inaccessible recipe even when it has a local reply', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const controller = new AbortController();
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'recipe-chat',
+          title: 'Soup',
+          createdAt,
+          lastMessageAt: createdAt,
+          recipeContext: {
+            recipeId: 'recipe',
+            recipeTitle: 'Soup',
+            isCurrent: true,
+          },
+        },
+      ],
+      activeConversationId: 'recipe-chat',
+      confirmedRecipeConversationIds: { recipe: 'recipe-chat' },
+      pendingHistoryByConversationId: { 'recipe-chat': null },
+      streamingConversationId: 'recipe-chat',
+      streamingMessageId: 'reply',
+      isStreaming: true,
+      _abortController: controller,
+      messagesByConversationId: {
+        'recipe-chat': [
+          {
+            id: 'user',
+            conversationId: 'recipe-chat',
+            role: 'user',
+            content: 'hello',
+            createdAt,
+          },
+          {
+            id: 'reply',
+            conversationId: 'recipe-chat',
+            role: 'assistant',
+            blocks: [],
+            createdAt,
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    mocks.resumeRecipeConversation.mockRejectedValue(
+      new ApiErrorImpl('Not found', 404, 'http_error')
+    );
+    await useChatStore.getState().resumeRecipeConversation('recipe');
+    expect(controller.signal.aborted).toBe(true);
+    expect(
+      useChatStore.getState().confirmedRecipeConversationIds.recipe
+    ).toBeUndefined();
+    expect(useChatStore.getState().error).toContain('no longer available');
+  });
+
+  test('does not resume an older terminal recipe thread after the current thread changes', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'old',
+          title: 'Old',
+          createdAt,
+          lastMessageAt: createdAt,
+          recipeContext: {
+            recipeId: 'recipe',
+            recipeTitle: 'Soup',
+            isCurrent: false,
+          },
+        },
+        {
+          id: 'current',
+          title: 'Current',
+          createdAt,
+          lastMessageAt: createdAt,
+          recipeContext: {
+            recipeId: 'recipe',
+            recipeTitle: 'Soup',
+            isCurrent: true,
+          },
+        },
+        {
+          id: 'general',
+          title: 'General',
+          createdAt,
+          lastMessageAt: createdAt,
+        },
+      ],
+      activeConversationId: 'general',
+      confirmedRecipeConversationIds: { recipe: 'current' },
+      pendingHistoryByConversationId: { old: null },
+    });
+    mocks.resumeRecipeConversation.mockRejectedValue(new Error('offline'));
+    await useChatStore.getState().resumeRecipeConversation('recipe');
+    expect(useChatStore.getState().activeConversationId).not.toBe('old');
+    expect(
+      useChatStore.getState().confirmedRecipeConversationIds.recipe
+    ).not.toBe('old');
   });
 
   test('preserves recipe state and permits retry after a network resume failure', async () => {
@@ -2421,6 +2913,75 @@ describe('useChatStore', () => {
       result.current.messagesByConversationId['recipe-current']
     ).toBeUndefined();
     expect(mocks.fetchMessages).toHaveBeenCalledWith('recipe-older', 200);
+  });
+
+  test('does not reintroduce a deleted streaming recipe through preservation state', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const controller = new AbortController();
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'old',
+          title: 'Soup',
+          createdAt,
+          lastMessageAt: createdAt,
+          recipeContext: {
+            recipeId: 'recipe',
+            recipeTitle: 'Soup',
+            isCurrent: true,
+          },
+        },
+      ],
+      activeConversationId: 'old',
+      activeRecipeConversationIds: { recipe: 'old' },
+      confirmedRecipeConversationIds: { recipe: 'old' },
+      streamingConversationId: 'old',
+      streamingMessageId: 'reply',
+      isStreaming: true,
+      _abortController: controller,
+      messagesByConversationId: {
+        old: [
+          {
+            id: 'user',
+            conversationId: 'old',
+            role: 'user',
+            content: 'hello',
+            createdAt,
+          },
+          {
+            id: 'reply',
+            conversationId: 'old',
+            role: 'assistant',
+            blocks: [],
+            createdAt,
+            isStreaming: true,
+          },
+        ],
+      },
+    });
+    mocks.deleteConversation.mockResolvedValue(undefined);
+    mocks.resumeRecipeConversation.mockResolvedValue({
+      id: 'replacement',
+      title: 'Soup',
+      created_at: createdAt,
+      last_activity_at: createdAt,
+      recipe_context: {
+        recipe_id: 'recipe',
+        recipe_title: 'Soup',
+        is_current: true,
+      },
+    });
+    mocks.fetchConversations.mockResolvedValue({ conversations: [] });
+    mocks.fetchMessages.mockResolvedValue({ messages: [], has_more: false });
+    await useChatStore.getState().deleteConversation('old');
+    const state = useChatStore.getState();
+    expect(controller.signal.aborted).toBe(true);
+    expect(state.conversations.map((conversation) => conversation.id)).toEqual([
+      'replacement',
+    ]);
+    expect(state.pendingHistoryByConversationId.old).toBeUndefined();
+    expect(state.terminalHistoryByConversationId.old).toBeUndefined();
   });
 
   test('deleteConversation preserves the active recipe when deleting its history', async () => {

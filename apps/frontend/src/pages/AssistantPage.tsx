@@ -35,6 +35,9 @@ export default function AssistantPage() {
     (s) => s.confirmedRecipeConversationIds
   );
   const isLoading = useChatStore((s) => s.isLoading);
+  const streamingConversationId = useChatStore(
+    (s) => s.streamingConversationId
+  );
   const error = useChatStore((s) => s.error);
   const loadConversations = useChatStore((s) => s.loadConversations);
   const createConversation = useChatStore((s) => s.createConversation);
@@ -157,6 +160,7 @@ export default function AssistantPage() {
   }, [messages]);
 
   useEffect(() => {
+    if (!hasHydrated) return;
     let cancelled = false;
 
     const initializeConversations = async () => {
@@ -177,7 +181,12 @@ export default function AssistantPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadConversations, requestedRecipeId, resumeRecipeConversation]);
+  }, [
+    hasHydrated,
+    loadConversations,
+    requestedRecipeId,
+    resumeRecipeConversation,
+  ]);
 
   // Poll conversations to pick up title updates
   // Use 30s in development, 60s in production to reduce API calls
@@ -267,6 +276,13 @@ export default function AssistantPage() {
 
   useEffect(() => {
     if (!hasHydrated) return;
+    if (
+      displayedConversationId &&
+      streamingConversationId === displayedConversationId
+    ) {
+      setAnnouncement('Nibble is typing.');
+      return;
+    }
     if (!lastMessage || lastMessage.isStreaming) return;
 
     if (lastMessage.id === lastAnnouncedMessageId.current) return;
@@ -281,7 +297,12 @@ export default function AssistantPage() {
           .join(' ');
       if (text) setAnnouncement(`Nibble: ${text}`);
     }
-  }, [hasHydrated, lastMessage]);
+  }, [
+    hasHydrated,
+    lastMessage,
+    displayedConversationId,
+    streamingConversationId,
+  ]);
 
   const handleBackToRecipe = () => {
     if (!activeRecipeContext) return;
@@ -321,6 +342,10 @@ export default function AssistantPage() {
       }
     }
   }, [hasHydrated, lastMessage]);
+
+  if (!hasHydrated) {
+    return <p className="text-sm text-gray-600">Loading…</p>;
+  }
 
   return (
     <Container as="main" size="xl" className="py-4 md:py-6">

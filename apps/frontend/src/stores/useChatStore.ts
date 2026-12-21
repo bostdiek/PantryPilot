@@ -57,6 +57,10 @@ export interface Message {
 export interface TerminalHistoryState {
   user: Message;
   assistant: Message;
+  previousMessageId?: string;
+  serverUserId?: string;
+  serverAssistantId?: string;
+  nextServerAssistantId?: string;
 }
 
 export interface ChatState {
@@ -110,6 +114,7 @@ export interface ChatState {
 const MAX_MESSAGES_PER_CONVERSATION = 200;
 const CHAT_STORE_VERSION = 1;
 let recipeResumeRequestSequence = 0;
+let chatSessionGeneration = 0;
 const recipeSelectionQueues = new Map<string, Promise<unknown>>();
 let pendingRecipeCreate: {
   recipeId: string;
@@ -127,8 +132,15 @@ function enqueueRecipeSelection<T>(
   recipeId: string,
   operation: () => Promise<T>
 ): Promise<T> {
+  const generation = chatSessionGeneration;
+  const run = () => {
+    if (generation !== chatSessionGeneration) {
+      return Promise.reject(new Error('Chat session changed'));
+    }
+    return operation();
+  };
   const previous = recipeSelectionQueues.get(recipeId);
-  const result = previous ? previous.then(operation, operation) : operation();
+  const result = previous ? previous.then(run, run) : run();
   const settled = result.catch(() => undefined);
   recipeSelectionQueues.set(recipeId, settled);
   void settled.then(() => {
@@ -186,10 +198,21 @@ function reconcileStreamHistory(
   local: Message[],
   server: Message[],
   pendingId: string | null,
-  terminalHistory: TerminalHistoryState[] = []
-): Message[] | null {
+  terminalHistory: TerminalHistoryState[] = [],
+  pending = false
+): { messages: Message[]; terminalHistory: TerminalHistoryState[] } | null {
+  const finish = (messages: Message[]) => {
+    let merged = messages;
+    const updated = terminalHistory.map((terminal) => {
+      const result = mergeTerminalHistory(merged, terminal);
+      merged = result.messages;
+      return result.terminal;
+    });
+    return { messages: merged, terminalHistory: updated };
+  };
   if (pendingId) {
     const serverAssistant = server.find((message) => message.id === pendingId);
+    if (!serverAssistant) return null;
     if (serverAssistant && !serverAssistant.blocks?.length) {
       const localAssistant = local.find(
         (message) =>
@@ -197,24 +220,24 @@ function reconcileStreamHistory(
           (message.id === pendingId || message.isStreaming)
       );
       if (localAssistant?.blocks?.length) {
-        return server.map((message) =>
-          message.id === pendingId
-            ? { ...message, blocks: localAssistant.blocks }
-            : message
+        return finish(
+          server.map((message) =>
+            message.id === pendingId
+              ? { ...message, blocks: localAssistant.blocks }
+              : message
+          )
         );
       }
     }
+    return finish(server);
   }
+  if (!pending || terminalHistory.length > 0) return finish(server);
   const userIndexLocal = local
     .map((message) => message.role)
     .lastIndexOf('user');
   const localUser = local[userIndexLocal];
   if (!localUser) {
-    let reconciled = server;
-    terminalHistory.forEach((terminal) => {
-      reconciled = mergeTerminalHistory(reconciled, terminal);
-    });
-    return reconciled;
+    return finish(server);
   }
   let userIndex = -1;
   for (let index = server.length - 1; index >= 0; index -= 1) {
@@ -231,13 +254,10 @@ function reconcileStreamHistory(
     const localReply = local
       .slice(userIndexLocal + 1)
       .find((message) => message.role === 'assistant');
-    let reconciled = localReply
+    const reconciled = localReply
       ? [...server, localUser, localReply]
       : [...server, localUser];
-    terminalHistory.forEach((terminal) => {
-      reconciled = mergeTerminalHistory(reconciled, terminal);
-    });
-    return reconciled;
+    return finish(reconciled);
   }
   const localReply = local
     .slice(userIndexLocal + 1)
@@ -246,11 +266,7 @@ function reconcileStreamHistory(
     .slice(userIndex + 1)
     .find((message) => message.role === 'assistant');
   if (!localReply?.streamError && !localReply?.blocks?.length) {
-    let reconciled = server;
-    terminalHistory.forEach((terminal) => {
-      reconciled = mergeTerminalHistory(reconciled, terminal);
-    });
-    return reconciled;
+    return finish(server);
   }
   let reconciled: Message[];
   if (serverReply) {
@@ -270,23 +286,112 @@ function reconcileStreamHistory(
       ...server.slice(userIndex + 1),
     ];
   }
-  terminalHistory.forEach((terminal) => {
-    reconciled = mergeTerminalHistory(reconciled, terminal);
-  });
-  return reconciled;
+  return finish(reconciled);
 }
 
 function mergeTerminalHistory(
   server: Message[],
   terminal: TerminalHistoryState
-): Message[] {
+): { messages: Message[]; terminal: TerminalHistoryState } {
   const exactAssistantIndex = server.findIndex(
     (message) =>
-      message.role === 'assistant' && message.id === terminal.assistant.id
+      message.role === 'assistant' &&
+      message.id === (terminal.serverAssistantId ?? terminal.assistant.id)
   );
   if (exactAssistantIndex !== -1) {
-    return server.map((message, index) =>
-      index === exactAssistantIndex
+    return {
+      terminal,
+      messages: server.map((message, index) =>
+        index === exactAssistantIndex
+          ? {
+              ...message,
+              blocks: message.blocks?.length
+                ? message.blocks
+                : terminal.assistant.blocks,
+              streamError: terminal.assistant.streamError,
+            }
+          : message
+      ),
+    };
+  }
+
+  const anchorIndex = terminal.previousMessageId
+    ? server.findIndex((message) => message.id === terminal.previousMessageId)
+    : -1;
+  const nextAssistantIndex = terminal.nextServerAssistantId
+    ? server.findIndex(
+        (message) => message.id === terminal.nextServerAssistantId
+      )
+    : -1;
+  let nextUserIndex = server.length;
+  if (nextAssistantIndex !== -1) {
+    for (let index = nextAssistantIndex - 1; index >= 0; index -= 1) {
+      if (server[index].role === 'user') {
+        nextUserIndex = index;
+        break;
+      }
+    }
+  }
+  const userIndex = server.findIndex(
+    (message) =>
+      message.role === 'user' &&
+      (terminal.serverUserId
+        ? message.id === terminal.serverUserId
+        : message.id === terminal.user.id)
+  );
+  const matchedUserIndex =
+    userIndex !== -1 || terminal.serverUserId
+      ? userIndex
+      : server.findIndex(
+          (message, index) =>
+            index > anchorIndex &&
+            index < nextUserIndex &&
+            (!terminal.nextServerAssistantId || nextAssistantIndex !== -1) &&
+            (!terminal.previousMessageId || anchorIndex !== -1) &&
+            message.role === 'user' &&
+            message.content === terminal.user.content
+        );
+  if (matchedUserIndex === -1) {
+    const insertAt = server.findIndex(
+      (message) =>
+        Date.parse(message.createdAt) > Date.parse(terminal.user.createdAt)
+    );
+    const position =
+      anchorIndex !== -1
+        ? anchorIndex + 1
+        : insertAt === -1
+          ? server.length
+          : insertAt;
+    return {
+      terminal,
+      messages: [
+        ...server.slice(0, position),
+        terminal.user,
+        terminal.assistant,
+        ...server.slice(position),
+      ],
+    };
+  }
+  const next = server[matchedUserIndex + 1];
+  if (!next || next.role !== 'assistant') {
+    return {
+      terminal: { ...terminal, serverUserId: server[matchedUserIndex].id },
+      messages: [
+        ...server.slice(0, matchedUserIndex + 1),
+        terminal.assistant,
+        ...server.slice(matchedUserIndex + 1),
+      ],
+    };
+  }
+  const resolvedTerminal = {
+    ...terminal,
+    serverUserId: server[matchedUserIndex].id,
+    serverAssistantId: next.id,
+  };
+  return {
+    terminal: resolvedTerminal,
+    messages: server.map((message, index) =>
+      index === matchedUserIndex + 1
         ? {
             ...message,
             blocks: message.blocks?.length
@@ -295,46 +400,8 @@ function mergeTerminalHistory(
             streamError: terminal.assistant.streamError,
           }
         : message
-    );
-  }
-
-  let userIndex = -1;
-  for (let index = server.length - 1; index >= 0; index -= 1) {
-    const message = server[index];
-    if (
-      message.role === 'user' &&
-      (message.id === terminal.user.id ||
-        message.content === terminal.user.content)
-    ) {
-      userIndex = index;
-      break;
-    }
-  }
-  if (userIndex === -1) {
-    return [...server, terminal.user, terminal.assistant];
-  }
-  const serverAssistantIndex = server
-    .slice(userIndex + 1)
-    .findIndex((message) => message.role === 'assistant');
-  if (serverAssistantIndex === -1) {
-    return [
-      ...server.slice(0, userIndex + 1),
-      terminal.assistant,
-      ...server.slice(userIndex + 1),
-    ];
-  }
-  const absoluteAssistantIndex = userIndex + 1 + serverAssistantIndex;
-  return server.map((message, index) =>
-    index === absoluteAssistantIndex
-      ? {
-          ...message,
-          blocks: message.blocks?.length
-            ? message.blocks
-            : terminal.assistant.blocks,
-          streamError: terminal.assistant.streamError,
-        }
-      : message
-  );
+    ),
+  };
 }
 
 function toConversation(summary: ConversationSummary): Conversation {
@@ -476,11 +543,18 @@ function reconcileLoadedConversationState(
       preservedThreadIds.has(conversation.id) &&
       !serverConversationIds.has(conversation.id)
   );
-  const conversations = [
-    ...preservedGeneralDrafts,
-    ...preservedRecipeThreads,
-    ...serverConversations,
-  ];
+  const conversations = Array.from(
+    new Map(
+      [
+        ...preservedGeneralDrafts,
+        ...preservedRecipeThreads,
+        ...serverConversations,
+      ].map((conversation) => [conversation.id, conversation])
+    ).values()
+  ).sort(
+    (left, right) =>
+      Date.parse(right.lastMessageAt) - Date.parse(left.lastMessageAt)
+  );
   const conversationIds = new Set(
     conversations.map((conversation) => conversation.id)
   );
@@ -511,7 +585,8 @@ function reconcileLoadedConversationState(
       Object.entries(state.confirmedRecipeConversationIds).filter(
         ([recipeId, conversationId]) =>
           serverRecipeConversationIds[recipeId] === conversationId ||
-          preservedThreadIds.has(conversationId)
+          (!serverRecipeConversationIds[recipeId] &&
+            preservedThreadIds.has(conversationId))
       )
     );
   if (activeRecipeId && activeConversationId) {
@@ -610,11 +685,7 @@ function removeRecipeContextState(
         conversation.recipeContext?.recipeId === recipeId &&
         preservedIds.has(conversation.id)
     )?.id ?? null;
-  if (!preservedRecipeId) {
-    delete confirmedRecipeConversationIds[recipeId];
-  } else {
-    confirmedRecipeConversationIds[recipeId] = preservedRecipeId;
-  }
+  delete confirmedRecipeConversationIds[recipeId];
   const activeRecipeConversationIds = {
     ...state.activeRecipeConversationIds,
   };
@@ -646,6 +717,16 @@ function isConfirmedInaccessible(error: unknown): boolean {
     error instanceof ApiErrorImpl &&
     (error.status === 403 || error.status === 404)
   );
+}
+
+function cancelInaccessibleRecipeStream(recipeId: string): void {
+  const state = useChatStore.getState();
+  const streamingConversation = state.conversations.find(
+    (conversation) => conversation.id === state.streamingConversationId
+  );
+  if (streamingConversation?.recipeContext?.recipeId === recipeId) {
+    state.cancelPendingAssistantReply();
+  }
 }
 
 /**
@@ -691,39 +772,29 @@ export const useChatStore = create<ChatState>()(
       _abortController: null,
 
       loadConversations: async () => {
+        const generation = chatSessionGeneration;
         set({ isLoading: true, error: null });
         try {
           const response = await fetchConversations();
+          if (generation !== chatSessionGeneration) return;
           const conversations = normalizeConversationSummaries(
             response.conversations
           );
-          const streamingId = get().streamingConversationId;
-          if (
-            streamingId &&
-            !conversations.some(
-              (conversation) => conversation.id === streamingId
-            )
-          ) {
-            const streamingConversation = get().conversations.find(
-              (conversation) => conversation.id === streamingId
-            );
-            if (!streamingConversation?.recipeContext) {
-              get().cancelPendingAssistantReply();
-            }
-          }
           set((state) =>
             reconcileLoadedConversationState(state, conversations)
           );
         } catch (err) {
+          if (generation !== chatSessionGeneration) return;
           logger.error('Failed to load conversations:', err);
           set({ error: 'Failed to load conversations' });
         } finally {
-          set({ isLoading: false });
+          if (generation === chatSessionGeneration) set({ isLoading: false });
         }
       },
 
       loadMessages: async (conversationId: string) => {
         if (get().streamingConversationId === conversationId) return;
+        const generation = chatSessionGeneration;
         const messagesAtRequest =
           get().messagesByConversationId[conversationId];
         set({ isLoading: true, error: null });
@@ -732,6 +803,7 @@ export const useChatStore = create<ChatState>()(
             conversationId,
             MAX_MESSAGES_PER_CONVERSATION
           );
+          if (generation !== chatSessionGeneration) return;
           const messages: Message[] = response.messages.map((m) => {
             const blocks = m.content_blocks as ChatContentBlock[];
 
@@ -772,7 +844,8 @@ export const useChatStore = create<ChatState>()(
                     messagesAtRequest ?? [],
                     messages,
                     pendingId ?? null,
-                    terminalHistory
+                    terminalHistory,
+                    true
                   )
                 : reconcileStreamHistory(
                     messagesAtRequest ?? [],
@@ -787,9 +860,16 @@ export const useChatStore = create<ChatState>()(
             delete pendingHistoryByConversationId[conversationId];
             return {
               pendingHistoryByConversationId,
+              terminalHistoryByConversationId:
+                terminalHistory.length > 0
+                  ? {
+                      ...state.terminalHistoryByConversationId,
+                      [conversationId]: reconciled.terminalHistory,
+                    }
+                  : state.terminalHistoryByConversationId,
               messagesByConversationId: {
                 ...state.messagesByConversationId,
-                [conversationId]: reconciled,
+                [conversationId]: reconciled.messages,
               },
               hasPreviousMessagesByConversationId: {
                 ...state.hasPreviousMessagesByConversationId,
@@ -798,14 +878,16 @@ export const useChatStore = create<ChatState>()(
             };
           });
         } catch (err) {
+          if (generation !== chatSessionGeneration) return;
           logger.error('Failed to load messages:', err);
           set({ error: 'Failed to load messages' });
         } finally {
-          set({ isLoading: false });
+          if (generation === chatSessionGeneration) set({ isLoading: false });
         }
       },
 
       loadMoreMessages: async (conversationId: string) => {
+        const generation = chatSessionGeneration;
         const existingMessages =
           get().messagesByConversationId[conversationId] ?? [];
         if (existingMessages.length === 0) return;
@@ -820,6 +902,7 @@ export const useChatStore = create<ChatState>()(
             MAX_MESSAGES_PER_CONVERSATION,
             oldestMessageId
           );
+          if (generation !== chatSessionGeneration) return;
           const olderMessages: Message[] = response.messages.map((m) => {
             const blocks = m.content_blocks as ChatContentBlock[];
 
@@ -855,10 +938,11 @@ export const useChatStore = create<ChatState>()(
             },
           }));
         } catch (err) {
+          if (generation !== chatSessionGeneration) return;
           logger.error('Failed to load older messages:', err);
           set({ error: 'Failed to load older messages' });
         } finally {
-          set({ isLoading: false });
+          if (generation === chatSessionGeneration) set({ isLoading: false });
         }
       },
 
@@ -911,6 +995,8 @@ export const useChatStore = create<ChatState>()(
           const pendingRecipeConversation = state.conversations.find(
             (conversation) =>
               conversation.recipeContext?.recipeId === recipeId &&
+              state.confirmedRecipeConversationIds[recipeId] ===
+                conversation.id &&
               (state.streamingConversationId === conversation.id ||
                 conversation.id in state.pendingHistoryByConversationId ||
                 conversation.id in state.terminalHistoryByConversationId)
@@ -974,6 +1060,7 @@ export const useChatStore = create<ChatState>()(
           if (requestSequence !== recipeResumeRequestSequence) return;
           logger.error('Failed to resume recipe conversation:', err);
           if (isConfirmedInaccessible(err)) {
+            cancelInaccessibleRecipeStream(recipeId);
             set((state) =>
               removeRecipeContextState(
                 state,
@@ -1041,6 +1128,7 @@ export const useChatStore = create<ChatState>()(
             if (!isLatestRequest()) return;
             logger.error('Failed to create recipe conversation:', err);
             if (isConfirmedInaccessible(err)) {
+              cancelInaccessibleRecipeStream(recipeId);
               set((state) =>
                 removeRecipeContextState(
                   state,
@@ -1104,6 +1192,7 @@ export const useChatStore = create<ChatState>()(
             if (!isLatestRequest()) return false;
             logger.error('Failed to select recipe conversation:', err);
             if (isConfirmedInaccessible(err)) {
+              cancelInaccessibleRecipeStream(recipeId);
               set((state) => {
                 const removed = removeRecipeContextState(
                   state,
@@ -1148,6 +1237,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       deleteConversation: async (id: string) => {
+        const generation = chatSessionGeneration;
         set({ isLoading: true, error: null });
         let deletedOnServer = false;
         if (get().streamingConversationId === id) {
@@ -1160,17 +1250,49 @@ export const useChatStore = create<ChatState>()(
         const wasActive = get().activeConversationId === id;
         try {
           await apiDeleteConversation(id);
+          if (generation !== chatSessionGeneration) return;
           deletedOnServer = true;
           if (get().streamingConversationId === id) {
             get().cancelPendingAssistantReply();
           }
+          set((state) => {
+            const { [id]: _pending, ...pendingHistoryByConversationId } =
+              state.pendingHistoryByConversationId;
+            const { [id]: _terminal, ...terminalHistoryByConversationId } =
+              state.terminalHistoryByConversationId;
+            const activeRecipeConversationIds = {
+              ...state.activeRecipeConversationIds,
+            };
+            const confirmedRecipeConversationIds = {
+              ...state.confirmedRecipeConversationIds,
+            };
+            if (deletedRecipeId) {
+              if (activeRecipeConversationIds[deletedRecipeId] === id)
+                delete activeRecipeConversationIds[deletedRecipeId];
+              if (confirmedRecipeConversationIds[deletedRecipeId] === id)
+                delete confirmedRecipeConversationIds[deletedRecipeId];
+            }
+            return {
+              pendingHistoryByConversationId,
+              terminalHistoryByConversationId,
+              activeRecipeConversationIds,
+              confirmedRecipeConversationIds,
+              conversations: deletedRecipeId
+                ? state.conversations.filter(
+                    (conversation) => conversation.id !== id
+                  )
+                : state.conversations,
+            };
+          });
 
           if (deletedRecipeId) {
             recipeResumeRequestSequence += 1;
             const resumedConversation = wasActive
               ? await apiResumeRecipeConversation(deletedRecipeId)
               : null;
+            if (generation !== chatSessionGeneration) return;
             const response = await fetchConversations();
+            if (generation !== chatSessionGeneration) return;
             let conversations = normalizeConversationSummaries(
               response.conversations
             );
@@ -1284,6 +1406,7 @@ export const useChatStore = create<ChatState>()(
             await get().createConversation();
           }
         } catch (err) {
+          if (generation !== chatSessionGeneration) return;
           logger.error('Failed to delete conversation:', err);
           if (deletedOnServer && deletedRecipeId) {
             set((state) =>
@@ -1298,11 +1421,12 @@ export const useChatStore = create<ChatState>()(
           set({ error: 'Failed to delete conversation' });
           throw err;
         } finally {
-          set({ isLoading: false });
+          if (generation === chatSessionGeneration) set({ isLoading: false });
         }
       },
 
       sendMessage: async (text: string) => {
+        const generation = chatSessionGeneration;
         const trimmed = text.trim();
         if (!trimmed) return;
 
@@ -1312,6 +1436,7 @@ export const useChatStore = create<ChatState>()(
         if (!get().activeConversationId) {
           await get().createConversation();
         }
+        if (generation !== chatSessionGeneration) return;
 
         const conversationId = get().activeConversationId;
         if (!conversationId) return;
@@ -1384,11 +1509,15 @@ export const useChatStore = create<ChatState>()(
         // Accumulated text for building TextBlock
         let accumulatedText = '';
         let serverMessageId: string | undefined;
+        const isStreamInactive = () =>
+          generation !== chatSessionGeneration ||
+          streamFinalized ||
+          storeAbortController.signal.aborted;
         const finalizeStreamingState = (options?: {
           errorDetail?: string;
           messageId?: string;
         }) => {
-          if (streamFinalized || storeAbortController.signal.aborted) return;
+          if (isStreamInactive()) return;
           streamFinalized = true;
           set((state) => {
             const messages =
@@ -1434,6 +1563,8 @@ export const useChatStore = create<ChatState>()(
                     terminalHistory.push({
                       user: localUser,
                       assistant: localAssistant,
+                      previousMessageId:
+                        updatedMessages[localUserIndex - 1]?.id,
                     });
                   }
                   return {
@@ -1441,7 +1572,22 @@ export const useChatStore = create<ChatState>()(
                     [conversationId]: terminalHistory,
                   };
                 })()
-              : state.terminalHistoryByConversationId;
+              : targetMessageId &&
+                  state.terminalHistoryByConversationId[conversationId]
+                ? {
+                    ...state.terminalHistoryByConversationId,
+                    [conversationId]: state.terminalHistoryByConversationId[
+                      conversationId
+                    ].map((terminal) =>
+                      terminal.serverUserId || terminal.nextServerAssistantId
+                        ? terminal
+                        : {
+                            ...terminal,
+                            nextServerAssistantId: targetMessageId,
+                          }
+                    ),
+                  }
+                : state.terminalHistoryByConversationId;
 
             return {
               isStreaming: false,
@@ -1500,7 +1646,7 @@ export const useChatStore = create<ChatState>()(
           trimmed,
           {
             onDelta: (delta, messageId) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               accumulatedText += delta;
               if (messageId && !serverMessageId) {
                 serverMessageId = messageId;
@@ -1539,7 +1685,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onBlocksAppend: (blocks, messageId) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               if (messageId && !serverMessageId) {
                 serverMessageId = messageId;
               }
@@ -1568,7 +1714,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onComplete: (messageId) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               if (messageId) serverMessageId = messageId;
               if (!streamCompleted && !streamErrored && !streamCancelled) {
                 streamCompleted = true;
@@ -1608,11 +1754,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onError: (errorCode, detail) => {
-              if (
-                storeAbortController.signal.aborted ||
-                streamCompleted ||
-                streamErrored
-              )
+              if (isStreamInactive() || streamCompleted || streamErrored)
                 return;
               logger.error(`Chat stream error: ${errorCode} - ${detail}`);
               if (!streamErrored && !streamCancelled) {
@@ -1635,8 +1777,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onDone: () => {
-              if (storeAbortController.signal.aborted || streamFinalized)
-                return;
+              if (isStreamInactive()) return;
               if (!streamCompleted && !streamErrored && !streamCancelled) {
                 streamCompleted = true;
                 emitProductTelemetryEvent(
@@ -1655,7 +1796,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onStatus: (status, detail) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               logger.debug(`Chat status: ${status} - ${detail ?? ''}`);
               // Update the streaming message's status text
               const streamingMsgId = get().streamingMessageId;
@@ -1679,7 +1820,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onToolStarted: (toolName, data) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               logger.debug(`Tool started: ${toolName}`, data);
               startedToolNames.push(toolName);
               if (toolName === 'search_recipes' || toolName === 'web_search') {
@@ -1727,12 +1868,12 @@ export const useChatStore = create<ChatState>()(
             },
 
             onToolProposed: (proposalId, data) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               logger.debug(`Tool proposed: ${proposalId}`, data);
             },
 
             onToolResult: (data) => {
-              if (storeAbortController.signal.aborted) return;
+              if (isStreamInactive()) return;
               logger.debug('Tool result:', data);
               const rawToolName = data.tool_name;
               const toolName =
@@ -1759,7 +1900,12 @@ export const useChatStore = create<ChatState>()(
           storeAbortController.signal
         );
 
-        if (!streamCompleted && !streamErrored && !streamCancelled) {
+        if (
+          generation === chatSessionGeneration &&
+          !streamCompleted &&
+          !streamErrored &&
+          !streamCancelled
+        ) {
           streamErrored = true;
           emitProductTelemetryEvent(
             'assistant_message_failed',
@@ -1810,7 +1956,12 @@ export const useChatStore = create<ChatState>()(
                 ? [
                     ...(state.terminalHistoryByConversationId[conversationId] ??
                       []),
-                    { user: localUser, assistant: localAssistant },
+                    {
+                      user: localUser,
+                      assistant: localAssistant,
+                      previousMessageId:
+                        updatedMessages[localUserIndex - 1]?.id,
+                    },
                   ]
                 : (state.terminalHistoryByConversationId[conversationId] ?? []);
             return {
@@ -1952,8 +2103,9 @@ export const useChatStore = create<ChatState>()(
             state.pendingHistoryByConversationId = {};
             state.terminalHistoryByConversationId = {};
           }
-          state.accountId = currentAccountId;
-          state.hasHydrated = true;
+          if (currentAccountId !== null) state.accountId = currentAccountId;
+          state.hasHydrated =
+            state.accountId === null || currentAccountId !== null;
         }
       },
     }
@@ -1961,14 +2113,29 @@ export const useChatStore = create<ChatState>()(
 );
 
 useAuthStore.subscribe?.((state, previous) => {
+  const cachedAccountId = useChatStore.getState().accountId;
+  const ownerMismatch =
+    Boolean(state.user) &&
+    cachedAccountId !== null &&
+    state.user?.id !== cachedAccountId;
   const logoutOrAccountChange =
     Boolean(previous.token) &&
     (!state.token ||
       Boolean(
         previous.user && state.user && state.user.id !== previous.user.id
       ));
-  if (!logoutOrAccountChange) return;
+  if (!logoutOrAccountChange && !ownerMismatch) {
+    if (
+      state.user &&
+      (!cachedAccountId || !useChatStore.getState().hasHydrated)
+    ) {
+      useChatStore.setState({ accountId: state.user.id, hasHydrated: true });
+    }
+    return;
+  }
 
+  chatSessionGeneration += 1;
+  recipeResumeRequestSequence += 1;
   useChatStore.getState().cancelPendingAssistantReply();
   useChatStore.setState({
     conversations: [],
@@ -1983,5 +2150,6 @@ useAuthStore.subscribe?.((state, previous) => {
     isLoading: false,
     error: null,
     accountId: state.user?.id ?? null,
+    hasHydrated: true,
   });
 });

@@ -88,6 +88,26 @@ describe('ChatInput', () => {
     expect(composer).toHaveValue('');
   });
 
+  test('keeps the submitted text available while the request is pending', async () => {
+    let finish!: () => void;
+    useChatStore.setState({
+      sendMessage: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          })
+      ),
+    });
+    const user = userEvent.setup();
+    render(<ChatInput />);
+    const composer = screen.getByLabelText('Message Nibble');
+    await user.type(composer, 'Recover this');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(composer).toHaveValue('Recover this');
+    await act(async () => finish());
+    expect(composer).toHaveValue('');
+  });
+
   test('Shift+Enter does not send', async () => {
     const user = userEvent.setup();
     const sendMessage = useChatStore.getState()

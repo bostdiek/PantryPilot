@@ -41,8 +41,8 @@ export function ChatInput({
     const trimmed = message.trim();
     if (!trimmed || disabled || isLoading || isStreaming) return;
 
-    setMessage('');
     await sendMessage(trimmed);
+    setMessage((current) => (current === message ? '' : current));
   }, [disabled, isLoading, isStreaming, message, sendMessage]);
 
   const handleSubmit = async (e: FormEvent) => {
