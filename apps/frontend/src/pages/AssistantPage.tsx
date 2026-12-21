@@ -46,9 +46,6 @@ export default function AssistantPage() {
   );
   const switchConversation = useChatStore((s) => s.switchConversation);
   const clearError = useChatStore((s) => s.clearError);
-  const cancelPendingAssistantReply = useChatStore(
-    (s) => s.cancelPendingAssistantReply
-  );
   const messagesByConversationId = useChatStore(
     (s) => s.messagesByConversationId
   );
@@ -226,12 +223,6 @@ export default function AssistantPage() {
   }, [handleNewGeneralChat, hasHydrated]);
 
   useEffect(() => {
-    return () => {
-      cancelPendingAssistantReply();
-    };
-  }, [cancelPendingAssistantReply]);
-
-  useEffect(() => {
     if (!hasHydrated) return;
     if (requestedRecipeId) return;
 
@@ -276,13 +267,19 @@ export default function AssistantPage() {
 
   useEffect(() => {
     if (!hasHydrated) return;
-    if (!lastMessage) return;
+    if (!lastMessage || lastMessage.isStreaming) return;
 
     if (lastMessage.id === lastAnnouncedMessageId.current) return;
     lastAnnouncedMessageId.current = lastMessage.id;
 
     if (lastMessage.role === 'assistant') {
-      setAnnouncement(`Nibble: ${lastMessage.content}`);
+      const text =
+        lastMessage.content ??
+        lastMessage.blocks
+          ?.filter((block) => block.type === 'text')
+          .map((block) => block.text)
+          .join(' ');
+      if (text) setAnnouncement(`Nibble: ${text}`);
     }
   }, [hasHydrated, lastMessage]);
 
@@ -464,7 +461,7 @@ export default function AssistantPage() {
 
             {isLoading ? (
               <p className="text-sm text-gray-500" aria-live="polite">
-                Nibble is typing…
+                Loading conversation…
               </p>
             ) : null}
 
@@ -472,7 +469,10 @@ export default function AssistantPage() {
           </section>
 
           <div className="shrink-0 border-t border-gray-200 pt-4">
-            <ChatInput disabled={!canSendMessage} />
+            <ChatInput
+              disabled={!canSendMessage}
+              conversationId={displayedConversationId}
+            />
           </div>
         </section>
       </div>

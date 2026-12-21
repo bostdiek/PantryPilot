@@ -16,6 +16,8 @@ describe('ChatInput', () => {
       useChatStore.setState({
         hasHydrated: true,
         isLoading: false,
+        isStreaming: false,
+        streamingConversationId: null,
         activeConversationId: 'c1',
         conversations: [
           {
@@ -122,6 +124,18 @@ describe('ChatInput', () => {
     render(<ChatInput />);
 
     expect(screen.getByLabelText('Message Nibble')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  });
+
+  test('does not expose another conversation’s cancel button', () => {
+    useChatStore.setState({
+      isStreaming: true,
+      streamingConversationId: 'other',
+    });
+    render(<ChatInput />);
+    expect(
+      screen.queryByRole('button', { name: 'Cancel response' })
+    ).toBeNull();
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
   });
 

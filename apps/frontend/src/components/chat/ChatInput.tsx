@@ -13,12 +13,24 @@ import { Textarea } from '../ui/Textarea';
 
 interface ChatInputProps {
   disabled?: boolean;
+  conversationId?: string | null;
 }
 
-export function ChatInput({ disabled = false }: ChatInputProps) {
+export function ChatInput({
+  disabled = false,
+  conversationId,
+}: ChatInputProps) {
   const [message, setMessage] = useState('');
   const isLoading = useChatStore((s) => s.isLoading);
   const isStreaming = useChatStore((s) => s.isStreaming);
+  const isActiveStream = useChatStore(
+    (s) =>
+      s.isStreaming &&
+      s.streamingConversationId !== null &&
+      s.streamingConversationId ===
+        (conversationId ?? s.activeConversationId) &&
+      conversationId !== null
+  );
   const sendMessage = useChatStore((s) => s.sendMessage);
   const cancelPendingAssistantReply = useChatStore(
     (s) => s.cancelPendingAssistantReply
@@ -29,13 +41,13 @@ export function ChatInput({ disabled = false }: ChatInputProps) {
     const trimmed = message.trim();
     if (!trimmed || disabled || isLoading || isStreaming) return;
 
-    await sendMessage(trimmed);
     setMessage('');
+    await sendMessage(trimmed);
   }, [disabled, isLoading, isStreaming, message, sendMessage]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (isStreaming) {
+    if (isActiveStream) {
       cancelPendingAssistantReply();
       return;
     }
@@ -104,7 +116,7 @@ export function ChatInput({ disabled = false }: ChatInputProps) {
         />
       )}
 
-      {isStreaming ? (
+      {isActiveStream ? (
         <Button
           type="submit"
           variant="secondary"
@@ -117,7 +129,7 @@ export function ChatInput({ disabled = false }: ChatInputProps) {
         <Button
           type="submit"
           variant="primary"
-          disabled={disabled || !message.trim() || isLoading}
+          disabled={disabled || !message.trim() || isLoading || isStreaming}
           className="h-12 w-12 shrink-0 p-0"
           aria-label="Send message"
         >

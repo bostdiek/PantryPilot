@@ -26,6 +26,7 @@ export interface ChatMessageData {
   isStreaming?: boolean;
   /** Current status text to show during streaming (e.g., "Searching recipes...") */
   statusText?: string;
+  streamError?: string;
   /** User feedback on assistant response for training data quality */
   userFeedback?: UserFeedback;
 }
@@ -160,6 +161,11 @@ export function ChatMessage({
           }
         >
           {renderContent()}
+          {message.streamError && (
+            <p role="alert" className="mt-2 text-sm text-red-700">
+              {message.streamError}
+            </p>
+          )}
           <div
             className={
               isUser

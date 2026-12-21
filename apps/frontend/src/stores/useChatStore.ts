@@ -21,6 +21,7 @@ import {
 } from '../lib/telemetry';
 import { ApiErrorImpl } from '../types/api';
 import type { ChatContentBlock, ConversationSummary } from '../types/Chat';
+import { useAuthStore } from './useAuthStore';
 
 export type ChatRole = 'user' | 'assistant';
 
@@ -50,6 +51,7 @@ export interface Message {
   isStreaming?: boolean;
   /** Current status text to show during streaming (e.g., "Searching recipes...") */
   statusText?: string;
+  streamError?: string;
 }
 
 export interface ChatState {
@@ -68,6 +70,9 @@ export interface ChatState {
   isStreaming: boolean;
   /** ID of the message currently being streamed */
   streamingMessageId: string | null;
+  streamingConversationId: string | null;
+  /** Locally generated replies not yet reconciled with server history. */
+  pendingHistoryByConversationId: Record<string, string | null>;
   /** Current error message, if any */
   error: string | null;
   /** AbortController for canceling the current stream */
@@ -167,6 +172,50 @@ function createId(): string {
 function capMessages(messages: Message[]): Message[] {
   if (messages.length <= MAX_MESSAGES_PER_CONVERSATION) return messages;
   return messages.slice(-MAX_MESSAGES_PER_CONVERSATION);
+}
+
+function reconcileStreamHistory(
+  local: Message[],
+  server: Message[],
+  pendingId: string | null
+): Message[] | null {
+  if (pendingId) {
+    return server.some((message) => message.id === pendingId) ? server : null;
+  }
+  const userIndexLocal = local
+    .map((message) => message.role)
+    .lastIndexOf('user');
+  const localUser = local[userIndexLocal];
+  if (!localUser) return server;
+  const userIndex = server.findIndex(
+    (message) =>
+      message.id === localUser.id ||
+      (message.role === 'user' && message.content === localUser.content)
+  );
+  if (userIndex === -1) return null;
+  const localReply = local
+    .slice(userIndexLocal + 1)
+    .find((message) => message.role === 'assistant');
+  const serverReply = server
+    .slice(userIndex + 1)
+    .find((message) => message.role === 'assistant');
+  if (!localReply?.streamError && !localReply?.blocks?.length) return server;
+  if (serverReply) {
+    return server.map((message) =>
+      message.id === serverReply.id
+        ? {
+            ...message,
+            blocks: message.blocks?.length ? message.blocks : localReply.blocks,
+            streamError: localReply.streamError,
+          }
+        : message
+    );
+  }
+  return [
+    ...server.slice(0, userIndex + 1),
+    localReply,
+    ...server.slice(userIndex + 1),
+  ];
 }
 
 function toConversation(summary: ConversationSummary): Conversation {
@@ -288,7 +337,8 @@ function reconcileLoadedConversationState(
     (conversation) =>
       conversation.isLocalOnly &&
       !conversation.recipeContext &&
-      preservedGeneralDraftIds.has(conversation.id) &&
+      (preservedGeneralDraftIds.has(conversation.id) ||
+        conversation.id in state.pendingHistoryByConversationId) &&
       !serverConversationIds.has(conversation.id)
   );
   const conversations = [...preservedGeneralDrafts, ...serverConversations];
@@ -437,6 +487,8 @@ export const useChatStore = create<ChatState>()(
       isLoading: false,
       isStreaming: false,
       streamingMessageId: null,
+      streamingConversationId: null,
+      pendingHistoryByConversationId: {},
       error: null,
       _abortController: null,
 
@@ -447,6 +499,7 @@ export const useChatStore = create<ChatState>()(
           const conversations = normalizeConversationSummaries(
             response.conversations
           );
+
           set((state) =>
             reconcileLoadedConversationState(state, conversations)
           );
@@ -459,6 +512,9 @@ export const useChatStore = create<ChatState>()(
       },
 
       loadMessages: async (conversationId: string) => {
+        if (get().streamingConversationId === conversationId) return;
+        const messagesAtRequest =
+          get().messagesByConversationId[conversationId];
         set({ isLoading: true, error: null });
         try {
           const response = await fetchMessages(
@@ -487,16 +543,41 @@ export const useChatStore = create<ChatState>()(
               createdAt: m.created_at,
             };
           });
-          set((state) => ({
-            messagesByConversationId: {
-              ...state.messagesByConversationId,
-              [conversationId]: messages,
-            },
-            hasPreviousMessagesByConversationId: {
-              ...state.hasPreviousMessagesByConversationId,
-              [conversationId]: response.has_more,
-            },
-          }));
+          set((state) => {
+            if (
+              state.streamingConversationId === conversationId ||
+              state.messagesByConversationId[conversationId] !==
+                messagesAtRequest
+            ) {
+              return {};
+            }
+            const pendingId =
+              state.pendingHistoryByConversationId[conversationId];
+            const reconciled =
+              conversationId in state.pendingHistoryByConversationId
+                ? reconcileStreamHistory(
+                    messagesAtRequest ?? [],
+                    messages,
+                    pendingId ?? null
+                  )
+                : messages;
+            if (!reconciled) return {};
+            const pendingHistoryByConversationId = {
+              ...state.pendingHistoryByConversationId,
+            };
+            delete pendingHistoryByConversationId[conversationId];
+            return {
+              pendingHistoryByConversationId,
+              messagesByConversationId: {
+                ...state.messagesByConversationId,
+                [conversationId]: reconciled,
+              },
+              hasPreviousMessagesByConversationId: {
+                ...state.hasPreviousMessagesByConversationId,
+                [conversationId]: response.has_more,
+              },
+            };
+          });
         } catch (err) {
           logger.error('Failed to load messages:', err);
           set({ error: 'Failed to load messages' });
@@ -605,7 +686,22 @@ export const useChatStore = create<ChatState>()(
           const confirmedRecipeConversationIds = {
             ...state.confirmedRecipeConversationIds,
           };
-          delete confirmedRecipeConversationIds[recipeId];
+          const activeConversation = state.conversations.find(
+            (conversation) => conversation.id === state.activeConversationId
+          );
+          const hasLocalReply =
+            state.streamingConversationId === state.activeConversationId ||
+            (state.activeConversationId !== null &&
+              state.activeConversationId in
+                state.pendingHistoryByConversationId);
+          const isLocalCurrentRecipe =
+            hasLocalReply &&
+            activeConversation?.recipeContext?.recipeId === recipeId &&
+            state.confirmedRecipeConversationIds[recipeId] ===
+              activeConversation.id;
+          if (!isLocalCurrentRecipe) {
+            delete confirmedRecipeConversationIds[recipeId];
+          }
           return {
             isLoading: true,
             error: null,
@@ -823,6 +919,9 @@ export const useChatStore = create<ChatState>()(
         try {
           await apiDeleteConversation(id);
           deletedOnServer = true;
+          if (get().streamingConversationId === id) {
+            get().cancelPendingAssistantReply();
+          }
 
           if (deletedRecipeId) {
             recipeResumeRequestSequence += 1;
@@ -858,6 +957,10 @@ export const useChatStore = create<ChatState>()(
                 [id]: _removedPagination,
                 ...hasPreviousMessagesByConversationId
               } = state.hasPreviousMessagesByConversationId;
+              const {
+                [id]: _removedPendingHistory,
+                ...pendingHistoryByConversationId
+              } = state.pendingHistoryByConversationId;
 
               return {
                 ...reconciled,
@@ -873,6 +976,7 @@ export const useChatStore = create<ChatState>()(
                     : state.confirmedRecipeConversationIds,
                 messagesByConversationId,
                 hasPreviousMessagesByConversationId,
+                pendingHistoryByConversationId,
               };
             });
 
@@ -898,6 +1002,10 @@ export const useChatStore = create<ChatState>()(
               [id]: _removedPagination,
               ...hasPreviousMessagesByConversationId
             } = state.hasPreviousMessagesByConversationId;
+            const {
+              [id]: _removedPendingHistory,
+              ...pendingHistoryByConversationId
+            } = state.pendingHistoryByConversationId;
             const activeGeneralConversationId =
               state.activeGeneralConversationId === id
                 ? (remainingGeneralConversation?.id ?? null)
@@ -914,6 +1022,7 @@ export const useChatStore = create<ChatState>()(
               conversations: updatedConversations,
               messagesByConversationId,
               hasPreviousMessagesByConversationId,
+              pendingHistoryByConversationId,
               activeConversationId: nextActiveConversationId,
               activeGeneralConversationId,
             };
@@ -945,11 +1054,7 @@ export const useChatStore = create<ChatState>()(
         const trimmed = text.trim();
         if (!trimmed) return;
 
-        // Cancel any pending stream
-        const existingAbort = get()._abortController;
-        if (existingAbort) {
-          existingAbort.abort();
-        }
+        if (get()._abortController || get().isStreaming) return;
 
         // Create conversation if needed
         if (!get().activeConversationId) {
@@ -967,6 +1072,7 @@ export const useChatStore = create<ChatState>()(
         let streamCompleted = false;
         let streamErrored = false;
         let streamCancelled = false;
+        let streamFinalized = false;
 
         emitProductTelemetryEvent(
           'assistant_message_started',
@@ -1005,9 +1111,13 @@ export const useChatStore = create<ChatState>()(
           ]);
 
           return {
-            isLoading: true,
             isStreaming: true,
             streamingMessageId: assistantMessageId,
+            streamingConversationId: conversationId,
+            pendingHistoryByConversationId: {
+              ...state.pendingHistoryByConversationId,
+              [conversationId]: null,
+            },
             error: null,
             messagesByConversationId: {
               ...state.messagesByConversationId,
@@ -1024,9 +1134,10 @@ export const useChatStore = create<ChatState>()(
         let serverMessageId: string | undefined;
         const finalizeStreamingState = (options?: {
           errorDetail?: string;
-          clearError?: boolean;
           messageId?: string;
         }) => {
+          if (streamFinalized || storeAbortController.signal.aborted) return;
+          streamFinalized = true;
           set((state) => {
             const messages =
               state.messagesByConversationId[conversationId] ?? [];
@@ -1036,27 +1147,11 @@ export const useChatStore = create<ChatState>()(
                 message.id === assistantMessageId ||
                 (targetMessageId && message.id === targetMessageId)
               ) {
-                const hasContent =
-                  (message.blocks && message.blocks.length > 0) ||
-                  accumulatedText.length > 0;
-
-                if (options?.errorDetail && !hasContent) {
-                  const errorBlock: ChatContentBlock = {
-                    type: 'text',
-                    text: `Sorry, I encountered an error: ${options.errorDetail}`,
-                  };
-                  return {
-                    ...message,
-                    blocks: [errorBlock],
-                    isStreaming: false,
-                    statusText: undefined,
-                  };
-                }
-
                 return {
                   ...message,
                   isStreaming: false,
                   statusText: undefined,
+                  streamError: options?.errorDetail,
                 };
               }
 
@@ -1064,13 +1159,16 @@ export const useChatStore = create<ChatState>()(
             });
 
             return {
-              isLoading: false,
               isStreaming: false,
               streamingMessageId: null,
+              streamingConversationId: null,
               _abortController: null,
-              error:
-                options?.errorDetail ??
-                (options?.clearError ? null : state.error),
+              pendingHistoryByConversationId: {
+                ...state.pendingHistoryByConversationId,
+                [conversationId]: options?.errorDetail
+                  ? null
+                  : (targetMessageId ?? null),
+              },
               messagesByConversationId: {
                 ...state.messagesByConversationId,
                 [conversationId]: updatedMessages,
@@ -1116,6 +1214,7 @@ export const useChatStore = create<ChatState>()(
           trimmed,
           {
             onDelta: (delta, messageId) => {
+              if (storeAbortController.signal.aborted) return;
               accumulatedText += delta;
               if (messageId && !serverMessageId) {
                 serverMessageId = messageId;
@@ -1144,6 +1243,7 @@ export const useChatStore = create<ChatState>()(
                   return m;
                 });
                 return {
+                  streamingMessageId: messageId || state.streamingMessageId,
                   messagesByConversationId: {
                     ...state.messagesByConversationId,
                     [conversationId]: updatedMessages,
@@ -1153,6 +1253,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onBlocksAppend: (blocks, messageId) => {
+              if (storeAbortController.signal.aborted) return;
               if (messageId && !serverMessageId) {
                 serverMessageId = messageId;
               }
@@ -1171,6 +1272,7 @@ export const useChatStore = create<ChatState>()(
                   return m;
                 });
                 return {
+                  streamingMessageId: messageId || state.streamingMessageId,
                   messagesByConversationId: {
                     ...state.messagesByConversationId,
                     [conversationId]: updatedMessages,
@@ -1180,6 +1282,8 @@ export const useChatStore = create<ChatState>()(
             },
 
             onComplete: (messageId) => {
+              if (storeAbortController.signal.aborted) return;
+              if (messageId) serverMessageId = messageId;
               if (!streamCompleted && !streamErrored && !streamCancelled) {
                 streamCompleted = true;
                 emitProductTelemetryEvent(
@@ -1202,23 +1306,28 @@ export const useChatStore = create<ChatState>()(
                     return {
                       ...m,
                       id: messageId || m.id,
-                      isStreaming: false,
                     };
                   }
                   return m;
                 });
                 return {
-                  isStreaming: false,
-                  streamingMessageId: null,
+                  streamingMessageId: messageId || state.streamingMessageId,
                   messagesByConversationId: {
                     ...state.messagesByConversationId,
                     [conversationId]: updatedMessages,
                   },
                 };
               });
+              finalizeStreamingState({ messageId });
             },
 
             onError: (errorCode, detail) => {
+              if (
+                storeAbortController.signal.aborted ||
+                streamCompleted ||
+                streamErrored
+              )
+                return;
               logger.error(`Chat stream error: ${errorCode} - ${detail}`);
               if (!streamErrored && !streamCancelled) {
                 streamErrored = true;
@@ -1240,6 +1349,8 @@ export const useChatStore = create<ChatState>()(
             },
 
             onDone: () => {
+              if (storeAbortController.signal.aborted || streamFinalized)
+                return;
               if (!streamCompleted && !streamErrored && !streamCancelled) {
                 streamCompleted = true;
                 emitProductTelemetryEvent(
@@ -1254,13 +1365,13 @@ export const useChatStore = create<ChatState>()(
                   }
                 );
               }
-              finalizeStreamingState({ clearError: true });
+              finalizeStreamingState();
             },
 
             onStatus: (status, detail) => {
+              if (storeAbortController.signal.aborted) return;
               logger.debug(`Chat status: ${status} - ${detail ?? ''}`);
               // Update the streaming message's status text
-              const conversationId = get().activeConversationId;
               const streamingMsgId = get().streamingMessageId;
               if (conversationId && streamingMsgId) {
                 set((state) => {
@@ -1282,6 +1393,7 @@ export const useChatStore = create<ChatState>()(
             },
 
             onToolStarted: (toolName, data) => {
+              if (storeAbortController.signal.aborted) return;
               logger.debug(`Tool started: ${toolName}`, data);
               startedToolNames.push(toolName);
               if (toolName === 'search_recipes' || toolName === 'web_search') {
@@ -1306,7 +1418,6 @@ export const useChatStore = create<ChatState>()(
                 }
               );
               // Show tool name as status
-              const conversationId = get().activeConversationId;
               const streamingMsgId = get().streamingMessageId;
               if (conversationId && streamingMsgId) {
                 // Format tool name nicely (e.g., search_recipes -> Searching recipes)
@@ -1330,10 +1441,12 @@ export const useChatStore = create<ChatState>()(
             },
 
             onToolProposed: (proposalId, data) => {
+              if (storeAbortController.signal.aborted) return;
               logger.debug(`Tool proposed: ${proposalId}`, data);
             },
 
             onToolResult: (data) => {
+              if (storeAbortController.signal.aborted) return;
               logger.debug('Tool result:', data);
               const rawToolName = data.tool_name;
               const toolName =
@@ -1360,39 +1473,34 @@ export const useChatStore = create<ChatState>()(
           storeAbortController.signal
         );
 
-        if (!streamCompleted && !streamErrored) {
-          if (streamCancelled) {
-            finalizeStreamingState({ clearError: true });
-          } else {
-            streamErrored = true;
-            emitProductTelemetryEvent(
-              'assistant_message_failed',
-              requestTelemetry,
-              {
-                success: false,
-                streamed: true,
-                latency_ms: getTelemetryLatencyMs(streamStartedAt),
-                error_type: 'stream_terminated',
-                tool_count: startedToolNames.length,
-                tool_names: startedToolNames.slice(0, 10),
-              }
-            );
-            finalizeStreamingState({
-              errorDetail:
-                'The assistant connection closed unexpectedly. Please try again.',
-            });
-          }
+        if (!streamCompleted && !streamErrored && !streamCancelled) {
+          streamErrored = true;
+          emitProductTelemetryEvent(
+            'assistant_message_failed',
+            requestTelemetry,
+            {
+              success: false,
+              streamed: true,
+              latency_ms: getTelemetryLatencyMs(streamStartedAt),
+              error_type: 'stream_terminated',
+              tool_count: startedToolNames.length,
+              tool_names: startedToolNames.slice(0, 10),
+            }
+          );
+          finalizeStreamingState({
+            errorDetail:
+              'The assistant connection closed unexpectedly. Please try again.',
+          });
         }
       },
 
       cancelPendingAssistantReply: () => {
+        const conversationId = get().streamingConversationId;
+        const streamingMessageId = get().streamingMessageId;
         const abortController = get()._abortController;
         if (abortController) {
           abortController.abort();
         }
-
-        const conversationId = get().activeConversationId;
-        const streamingMessageId = get().streamingMessageId;
 
         if (conversationId && streamingMessageId) {
           set((state) => {
@@ -1400,7 +1508,7 @@ export const useChatStore = create<ChatState>()(
               state.messagesByConversationId[conversationId] ?? [];
             const updatedMessages = messages.map((m) => {
               if (m.id === streamingMessageId) {
-                return { ...m, isStreaming: false };
+                return { ...m, isStreaming: false, statusText: undefined };
               }
               return m;
             });
@@ -1414,9 +1522,9 @@ export const useChatStore = create<ChatState>()(
         }
 
         set({
-          isLoading: false,
           isStreaming: false,
           streamingMessageId: null,
+          streamingConversationId: null,
           _abortController: null,
         });
       },
@@ -1519,3 +1627,12 @@ export const useChatStore = create<ChatState>()(
     }
   )
 );
+
+useAuthStore.subscribe?.((state, previous) => {
+  if (
+    previous.token &&
+    (!state.token || state.user?.id !== previous.user?.id)
+  ) {
+    useChatStore.getState().cancelPendingAssistantReply();
+  }
+});
