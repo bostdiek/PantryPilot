@@ -14,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.v1.chat import (
     ToolResultPersistenceError,
+    _discard_unvalidated_recipe_proposals,
     _handle_agent_stream_event,
     _ToolCallStart,
 )
 from models.chat_tool_calls import ChatToolCall
+from schemas.chat_content import AssistantMessage, MealProposalBlock, TextBlock
 from services.chat_agent import ChatAgentDeps
 from services.chat_agent.tool_recovery import failure_result
 from services.chat_agent.tools.meal_proposals import RECIPE_UNAVAILABLE_RESULT
@@ -77,6 +79,36 @@ class _LockAwareDb(_FakeDb):
 class _FailedWriteDb(_FakeDb):
     async def commit(self) -> None:
         raise RuntimeError("private connection detail")
+
+
+def test_model_cannot_emit_unvalidated_existing_recipe_card() -> None:
+    proposal = MealProposalBlock(
+        type="meal_proposal",
+        proposal_id="proposal-1",
+        date="2026-02-02",
+        day_label="Monday",
+        existing_recipe={"id": str(uuid4()), "title": "Unverified"},
+    )
+    message = AssistantMessage(blocks=[proposal])
+
+    _discard_unvalidated_recipe_proposals(message, [])
+
+    assert len(message.blocks) == 1
+    assert isinstance(message.blocks[0], TextBlock)
+    assert "alternative" in message.blocks[0].text
+
+
+def test_model_special_proposals_remain_unchanged() -> None:
+    proposal = MealProposalBlock(
+        type="meal_proposal",
+        proposal_id="proposal-2",
+        date="2026-02-02",
+        day_label="Monday",
+        is_leftover=True,
+    )
+    message = AssistantMessage(blocks=[proposal])
+    _discard_unvalidated_recipe_proposals(message, [])
+    assert message.blocks == [proposal]
 
 
 @pytest.mark.asyncio

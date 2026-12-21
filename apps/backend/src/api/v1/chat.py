@@ -52,7 +52,7 @@ from models.chat_tool_calls import ChatToolCall
 from models.recipe_ingredients import RecipeIngredient
 from models.recipes_names import Recipe
 from models.users import User
-from schemas.chat_content import TextBlock
+from schemas.chat_content import AssistantMessage, MealProposalBlock, TextBlock
 from schemas.chat_streaming import (
     ChatSseEvent,
     ChatStreamRequest,
@@ -1431,6 +1431,28 @@ def _is_failed_tool_result(tool_name: str, result: object) -> bool:
     )
 
 
+def _discard_unvalidated_recipe_proposals(
+    message: AssistantMessage, tool_blocks: list[dict[str, Any]]
+) -> None:
+    original_count = len(message.blocks)
+    message.blocks = [
+        block
+        for block in message.blocks
+        if not isinstance(block, MealProposalBlock) or block.existing_recipe is None
+    ]
+    if len(message.blocks) != original_count and not any(
+        block.get("type") == "meal_proposal" and block.get("existing_recipe")
+        for block in tool_blocks
+    ):
+        logger.info("meal_proposal_validation_rejected reason=unvalidated_output")
+        message.blocks.append(
+            TextBlock(
+                type="text",
+                text="I couldn't validate that recipe. Ask me to find an alternative.",
+            )
+        )
+
+
 def _extract_interactive_blocks_from_tool_result(
     result: dict[str, object] | None,
 ) -> list[dict[str, Any]]:
@@ -1988,6 +2010,7 @@ async def stream_chat_message(  # noqa: C901
                     raw_output = agent_result
 
                 message = normalize_agent_output(raw_output)
+                _discard_unvalidated_recipe_proposals(message, tool_emitted_blocks)
                 if deps.failed_tools and not any(
                     isinstance(block, TextBlock)
                     and block.text.strip()

@@ -28,6 +28,8 @@ same owner/admin access policy as meal creation. An invalid or unavailable
 reference returns `status: "error"` and `error_code: "recipe_unavailable"`,
 without a proposal card; the agent should search again for an alternative.
 The successful card contains the resolved recipe's canonical ID and name.
+Existing-recipe cards generated directly in model output are discarded; only
+cards returned by the proposal tool can be presented.
 
 Accepting an existing-recipe card calls `POST /api/v1/meals/`, which checks
 access again. A deleted or inaccessible recipe returns HTTP 404 (`Recipe not
