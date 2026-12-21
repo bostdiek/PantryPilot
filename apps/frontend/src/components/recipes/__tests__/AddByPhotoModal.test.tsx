@@ -20,7 +20,10 @@ vi.mock('../../../stores/useAuthStore', () => ({
 vi.mock('../../../stores/useRecipeStore', () => ({
   useRecipeStore: { getState: () => ({ setFormFromSuggestion: vi.fn() }) },
 }));
-vi.mock('../../../hooks/useMediaQuery', () => ({ useIsMobile: () => false }));
+const mockUseIsMobile = vi.fn(() => false);
+vi.mock('../../../hooks/useMediaQuery', () => ({
+  useIsMobile: () => mockUseIsMobile(),
+}));
 vi.mock('../../../lib/logger', () => ({
   logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -60,10 +63,60 @@ describe('AddByPhotoModal (focused)', () => {
     document.body.innerHTML = '';
     // ensure default authenticated state for each test
     isAuthenticated = true;
+    mockUseIsMobile.mockReturnValue(false);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('keeps camera and browse controls available and extracts all selected photos on mobile', async () => {
+    mockUseIsMobile.mockReturnValue(true);
+    mockExtractStream.mockResolvedValue(new AbortController());
+    const user = userEvent.setup();
+    render(<AddByPhotoModal isOpen={true} onClose={vi.fn()} />);
+
+    const cameraInput = document.querySelector(
+      'input[capture="environment"]'
+    ) as HTMLInputElement;
+    const fileInput = screen.getByLabelText('Choose files');
+    const cameraClick = vi.spyOn(cameraInput, 'click');
+    const fileClick = vi.spyOn(fileInput, 'click');
+    const first = new File(['first'], 'page1.jpg', { type: 'image/jpeg' });
+    const second = new File(['second'], 'page2.jpg', { type: 'image/jpeg' });
+    const third = new File(['third'], 'page3.jpg', { type: 'image/jpeg' });
+
+    await user.click(screen.getByRole('button', { name: /take photo/i }));
+    expect(cameraClick).toHaveBeenCalledTimes(1);
+    await user.upload(cameraInput, first);
+    expect(screen.getByText('1. page1.jpg')).toBeInTheDocument();
+
+    cameraClick.mockClear();
+    await user.click(screen.getByRole('button', { name: /take photo/i }));
+    expect(cameraClick).toHaveBeenCalledTimes(1);
+    await user.upload(cameraInput, second);
+
+    await user.click(
+      screen.getByRole('button', { name: /open file chooser/i })
+    );
+    expect(fileClick).toHaveBeenCalledTimes(1);
+    await user.upload(fileInput, third);
+
+    expect(screen.getByText('1. page1.jpg')).toBeInTheDocument();
+    expect(screen.getByText('2. page2.jpg')).toBeInTheDocument();
+    expect(screen.getByText('3. page3.jpg')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /extract recipe/i }));
+    expect(mockExtractStream).toHaveBeenCalledWith(
+      [first, second, third],
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(Object)
+    );
+    expect(screen.getByRole('button', { name: /take photo/i })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: /open file chooser/i })
+    ).toBeDisabled();
   });
 
   it('shows validation error for non-image files', async () => {
