@@ -1742,6 +1742,8 @@ export const useChatStore = create<ChatState>()(
               ) {
                 return {
                   ...message,
+                  id: targetMessageId || message.id,
+                  isLocalOnly: targetMessageId ? false : message.isLocalOnly,
                   isStreaming: false,
                   statusText: undefined,
                   streamError: options?.errorDetail,
@@ -1997,9 +1999,13 @@ export const useChatStore = create<ChatState>()(
               finalizeStreamingState({ messageId });
             },
 
-            onError: (errorCode, detail) => {
+            onError: (errorCode, detail, messageId) => {
               if (isStreamInactive() || streamCompleted || streamErrored)
                 return;
+              if (messageId) {
+                serverMessageId = messageId;
+                confirmConversation();
+              }
               logger.error(`Chat stream error: ${errorCode} - ${detail}`);
               if (!streamErrored && !streamCancelled) {
                 streamErrored = true;
@@ -2017,7 +2023,7 @@ export const useChatStore = create<ChatState>()(
                   }
                 );
               }
-              finalizeStreamingState({ errorDetail: detail });
+              finalizeStreamingState({ errorDetail: detail, messageId });
             },
 
             onDone: () => {
@@ -2040,8 +2046,12 @@ export const useChatStore = create<ChatState>()(
               finalizeStreamingState();
             },
 
-            onStatus: (status, detail) => {
+            onStatus: (status, detail, messageId) => {
               if (isStreamInactive()) return;
+              if (messageId) {
+                serverMessageId = messageId;
+                confirmConversation();
+              }
               logger.debug(`Chat status: ${status} - ${detail ?? ''}`);
               // Update the streaming message's status text
               const streamingMsgId = get().streamingMessageId;
@@ -2051,10 +2061,16 @@ export const useChatStore = create<ChatState>()(
                     state.messagesByConversationId[conversationId] ?? [];
                   const updatedMessages = messages.map((m) =>
                     m.id === streamingMsgId
-                      ? { ...m, statusText: detail ?? status }
+                      ? {
+                          ...m,
+                          id: messageId || m.id,
+                          isLocalOnly: messageId ? false : m.isLocalOnly,
+                          statusText: detail ?? status,
+                        }
                       : m
                   );
                   return {
+                    streamingMessageId: messageId || state.streamingMessageId,
                     messagesByConversationId: {
                       ...state.messagesByConversationId,
                       [conversationId]: updatedMessages,

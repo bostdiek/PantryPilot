@@ -41,7 +41,7 @@ from core.observability import (
     get_tracer,
     record_product_telemetry_event,
 )
-from core.ratelimit import check_rate_limit
+from core.ratelimit import check_chat_creation_rate_limit, check_rate_limit
 from core.security import (
     CHAT_CREATION_AUTHORIZATION_EXPIRATION,
     generate_chat_creation_authorization,
@@ -1298,7 +1298,7 @@ async def _lock_chat_owner(db: AsyncSession, user_id: UUID) -> None:
 
 @router.post(
     "/conversations/{conversation_id}/creation-authorization",
-    dependencies=[Depends(check_rate_limit)],
+    dependencies=[Depends(check_chat_creation_rate_limit)],
     description=(
         "Obtain a short-lived authorization before streaming the first message "
         "of a client-created conversation."

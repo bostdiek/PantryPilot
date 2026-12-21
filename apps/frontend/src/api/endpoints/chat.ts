@@ -253,7 +253,8 @@ function handleSseEvent(
     case 'status': {
       const status = (event.data.status as string) || '';
       const detail = event.data.detail as string | undefined;
-      callbacks.onStatus?.(status, detail);
+      if (messageId) callbacks.onStatus?.(status, detail, messageId);
+      else callbacks.onStatus?.(status, detail);
       break;
     }
 
@@ -284,7 +285,8 @@ function handleSseEvent(
         (event.data.message as string) ||
         (event.data.error as string) ||
         'Unknown error';
-      callbacks.onError?.(errorCode, detail);
+      if (messageId) callbacks.onError?.(errorCode, detail, messageId);
+      else callbacks.onError?.(errorCode, detail);
       break;
     }
 

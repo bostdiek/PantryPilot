@@ -347,6 +347,52 @@ describe('useChatStore', () => {
     expect(mocks.streamChatMessage.mock.calls[1][6]).toBe(false);
   });
 
+  test.each(['status', 'error'])(
+    'retains a failed paginated reply identified by its %s event',
+    async (source) => {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const mocks = await getMocks();
+      mocks.streamChatMessage.mockImplementation(
+        async (_id, _text, callbacks: ChatStreamCallbacks) => {
+          if (source === 'status') {
+            callbacks.onStatus?.('thinking', undefined, 'saved-reply');
+            callbacks.onError?.('failed', 'Assistant failed');
+          } else {
+            callbacks.onError?.('failed', 'Assistant failed', 'saved-reply');
+          }
+        }
+      );
+      await useChatStore.getState().createConversation('Chat');
+      const conversationId = useChatStore.getState().activeConversationId!;
+      await useChatStore.getState().sendMessage('Hello');
+      mocks.fetchMessages.mockResolvedValue({
+        messages: [
+          {
+            id: 'saved-user',
+            role: 'user',
+            content_blocks: [{ type: 'text', text: 'Hello' }],
+            created_at: '2026-01-01T00:00:01Z',
+          },
+          {
+            id: 'saved-reply',
+            role: 'assistant',
+            content_blocks: [],
+            created_at: '2026-01-01T00:00:02Z',
+          },
+        ],
+        has_more: true,
+      });
+      await useChatStore.getState().loadMessages(conversationId);
+      const messages =
+        useChatStore.getState().messagesByConversationId[conversationId];
+      expect(messages.map((message) => message.id)).toEqual([
+        'saved-user',
+        'saved-reply',
+      ]);
+      expect(messages[1].streamError).toBe('Assistant failed');
+    }
+  );
+
   test('keeps indistinguishable failed retries as separate local turns', async () => {
     const mocks = await getMocks();
     const createdAt = '2026-01-01T00:00:00Z';

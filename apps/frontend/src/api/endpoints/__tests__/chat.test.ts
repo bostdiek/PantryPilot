@@ -319,7 +319,7 @@ describe('chat API endpoints', () => {
       const statusEvent = {
         event: 'status',
         conversation_id: 'conv-123',
-        message_id: null,
+        message_id: 'msg-123',
         data: { status: 'thinking', detail: 'Processing your request' },
       };
       const doneEvent = {
@@ -356,7 +356,8 @@ describe('chat API endpoints', () => {
 
       expect(callbacks.onStatus).toHaveBeenCalledWith(
         'thinking',
-        'Processing your request'
+        'Processing your request',
+        'msg-123'
       );
     });
 
@@ -514,7 +515,7 @@ describe('chat API endpoints', () => {
       const errorEvent = {
         event: 'error',
         conversation_id: 'conv-123',
-        message_id: null,
+        message_id: 'msg-123',
         data: { error_code: 'rate_limit', detail: 'Too many requests' },
       };
       const sse = 'data: ' + JSON.stringify(errorEvent) + '\n\n';
@@ -539,7 +540,8 @@ describe('chat API endpoints', () => {
 
       expect(callbacks.onError).toHaveBeenCalledWith(
         'rate_limit',
-        'Too many requests'
+        'Too many requests',
+        'msg-123'
       );
     });
 
