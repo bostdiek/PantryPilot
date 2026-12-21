@@ -1,0 +1,1829 @@
+{
+  "contract": "pantrypilot.step-ingredient-annotations",
+  "contract_version": "1.0.0",
+  "output_schema": "schemas/output-quantity.v1.schema.json",
+  "examples": "examples/v1.json",
+  "valid": [
+    {
+      "case": "01",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "02",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "2",
+                "unit": null,
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "eggs"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "03",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "flour"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "04",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "2",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "oil"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/4",
+                "unit": "tsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "salt"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "05",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "walnuts"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "06",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "prepare",
+                "stated": false,
+                "quantity": "1",
+                "unit": null,
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "onion"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": null,
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "chopped onion"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "07",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1 cup milk"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "08",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1 cup milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "09",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "unit_equivalence_unknown"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "10",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "11",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "half the sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "12",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "13",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "14",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  },
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "15",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "flour"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "none",
+            "items": [],
+            "warnings": [
+              "prepared_mixture"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "16",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "dry ingredients"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/4",
+                "unit": "tsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "dry ingredients"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "inferred_group"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "17",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "flour"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/4",
+                "unit": "tsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "salt"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "18",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "prepare",
+                "stated": false,
+                "quantity": "2",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "2",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "melted butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "19",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "equal_split",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "one portion"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "equal_split",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "second portion"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "20",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "21",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "22",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "none",
+            "items": [],
+            "warnings": [
+              "missing_quantity"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "23",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "oil"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "unsupported_ingredient"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "24",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "25",
+      "output": {
+        "steps": [],
+        "warnings": [
+          "missing_steps"
+        ]
+      }
+    },
+    {
+      "case": "26",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "invalid_input"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "27",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "none",
+            "items": [],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "28",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "ignored_instruction"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "29",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "ignored_instruction"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "30",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "none",
+            "items": [],
+            "warnings": [
+              "ignored_instruction"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "id": "unknown-ref",
+      "case": "01",
+      "violation": "reference",
+      "reason": "An item names ingredient i9, which is not in the snapshot.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i9",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "missing-step",
+      "case": "06",
+      "violation": "step_list",
+      "reason": "The output omits step s2.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "prepare",
+                "stated": false,
+                "quantity": "1",
+                "unit": null,
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "onion"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "extra-field",
+      "case": "01",
+      "violation": "schema",
+      "reason": "An item carries an extra confidence field.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ],
+                "confidence": 0.9
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "missing-evidence",
+      "case": "01",
+      "violation": "schema",
+      "reason": "An item has no evidence quotes.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": []
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "quote-not-in-step",
+      "case": "28",
+      "violation": "evidence",
+      "reason": "The evidence quote is not verbatim step text.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "whole milk"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "ignored_instruction"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "total-mismatch",
+      "case": "01",
+      "violation": "arithmetic",
+      "reason": "Basis total, but the quantity differs from the listed 1 cup.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "fraction-mismatch",
+      "case": "11",
+      "violation": "arithmetic",
+      "reason": "Half of 1 cup is claimed as 3/4 cup.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "half the sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "unit-mismatch",
+      "case": "03",
+      "violation": "arithmetic",
+      "reason": "The item unit differs from the listed unit.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "flour"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "over-allocation",
+      "case": "20",
+      "violation": "over_allocation",
+      "reason": "1/2 cup plus 3/4 cup exceeds the 1 cup total. The validator keeps s1 and withholds s2 with quantity_conflict.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "already_present",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": true,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "remainder-cycle",
+      "case": "10",
+      "violation": "remainder_cycle",
+      "reason": "p1 is the remainder after p2, and p2 is the remainder after p1.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p2"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "withheld-with-items",
+      "case": "13",
+      "violation": "state",
+      "reason": "A withheld step still carries an item.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "4",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    }
+  ]
+}
