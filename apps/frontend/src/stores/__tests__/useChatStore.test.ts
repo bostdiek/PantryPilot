@@ -6,6 +6,7 @@ import type {
   ChatStreamCallbacks,
   ConversationSummary,
 } from '../../types/Chat';
+import { takePendingChatRecovery } from '../../utils/sessionRecovery';
 import { useAuthStore } from '../useAuthStore';
 import { useChatStore } from '../useChatStore';
 
@@ -66,6 +67,12 @@ describe('useChatStore', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
+    sessionStorage.clear();
+    useAuthStore.setState({
+      token: 'test-token',
+      user: { id: 'test-user', username: 'test', email: 'test@example.com' },
+      logoutReason: null,
+    });
 
     act(() => {
       useChatStore.setState({
@@ -83,7 +90,7 @@ describe('useChatStore', () => {
         streamingConversationId: null,
         pendingHistoryByConversationId: {},
         terminalHistoryByConversationId: {},
-        accountId: null,
+        accountId: 'test-user',
         error: null,
         _abortController: null,
       });
@@ -102,6 +109,295 @@ describe('useChatStore', () => {
     expect(result.current.conversations).toEqual([]);
     expect(result.current.activeConversationId).toBeNull();
     expect(result.current.messagesByConversationId).toEqual({});
+  });
+
+  test.each([0, 1])(
+    'discards ownerless persisted conversations at version %s',
+    async (version) => {
+      localStorage.setItem(
+        'chat',
+        JSON.stringify({
+          version,
+          state: {
+            conversations: [
+              {
+                id: 'private',
+                title: 'Private',
+                createdAt: '2026-01-01',
+                lastMessageAt: '2026-01-01',
+              },
+            ],
+            messagesByConversationId: {
+              private: [{ id: 'secret', content: 'Private' }],
+            },
+          },
+        })
+      );
+      await useChatStore.persist.rehydrate();
+      expect(useChatStore.getState().conversations).toEqual([]);
+      expect(useChatStore.getState().messagesByConversationId).toEqual({});
+    }
+  );
+
+  test('does not send or cache a reply before its owner is verified', async () => {
+    const mocks = await getMocks();
+    useAuthStore.setState({ user: null });
+    await useChatStore.getState().sendMessage('Private');
+    expect(mocks.streamChatMessage).not.toHaveBeenCalled();
+    expect(useChatStore.getState().messagesByConversationId).toEqual({});
+    expect(useChatStore.getState().hasHydrated).toBe(false);
+  });
+
+  test('retains a pending prompt for the same account on session expiry', async () => {
+    const mocks = await getMocks();
+    let finish!: () => void;
+    mocks.streamChatMessage.mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    );
+    await useChatStore.getState().createConversation('Chat');
+    const request = useChatStore.getState().sendMessage('Recover me');
+    useAuthStore.getState().logout('expired');
+    expect(takePendingChatRecovery('other-user')).toBeUndefined();
+    expect(takePendingChatRecovery('test-user')).toBe('Recover me');
+    expect(useChatStore.getState().messagesByConversationId).toEqual({});
+    finish();
+    await request;
+  });
+
+  test('reconciles consecutive terminal turns after local IDs are replaced', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const terminal = (n: number) => ({
+      user: {
+        id: `local-user-${n}`,
+        conversationId: 'c',
+        role: 'user' as const,
+        content: `prompt ${n}`,
+        createdAt,
+      },
+      assistant: {
+        id: `local-reply-${n}`,
+        conversationId: 'c',
+        role: 'assistant' as const,
+        streamError: `failure ${n}`,
+        createdAt,
+      },
+      ...(n === 2 ? { previousMessageId: 'local-reply-1' } : {}),
+    });
+    useChatStore.setState({
+      terminalHistoryByConversationId: { c: [terminal(1), terminal(2)] },
+    });
+    const server = (id: string, role: 'user' | 'assistant', text: string) => ({
+      id,
+      role,
+      content_blocks: text ? [{ type: 'text', text }] : [],
+      created_at: createdAt,
+    });
+    mocks.fetchMessages.mockResolvedValue({
+      messages: [
+        server('user-1', 'user', 'prompt 1'),
+        server('reply-1', 'assistant', ''),
+        server('user-2', 'user', 'prompt 2'),
+        server('reply-2', 'assistant', ''),
+      ],
+      has_more: false,
+    });
+    await useChatStore.getState().loadMessages('c');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(messages.map((message) => message.id)).toEqual([
+      'user-1',
+      'reply-1',
+      'user-2',
+      'reply-2',
+    ]);
+    expect(messages[3].streamError).toBe('failure 2');
+  });
+
+  test('uses the last server-backed message as an anchor after a local follow-up', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    useChatStore.setState({
+      conversations: [
+        { id: 'c', title: 'Chat', createdAt, lastMessageAt: createdAt },
+      ],
+      activeConversationId: 'c',
+      messagesByConversationId: {
+        c: [
+          {
+            id: 'server-reply',
+            conversationId: 'c',
+            role: 'assistant',
+            createdAt,
+          },
+        ],
+      },
+    });
+    useChatStore.getState().appendLocalAssistantMessage('Local follow-up');
+    mocks.streamChatMessage.mockImplementation(
+      async (_id, _text, callbacks: ChatStreamCallbacks) => {
+        callbacks.onError?.('failed', 'Failed');
+      }
+    );
+    await useChatStore.getState().sendMessage('Next');
+    expect(
+      useChatStore.getState().terminalHistoryByConversationId.c[0]
+        .previousMessageId
+    ).toBe('server-reply');
+  });
+
+  test('uses a server cursor and restores terminal overlays when loading older history', async () => {
+    const mocks = await getMocks();
+    const old = '2026-01-01T00:00:00Z';
+    const recent = '2026-01-02T00:00:00Z';
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'old',
+      createdAt: old,
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      streamError: 'Failed',
+      createdAt: old,
+    };
+    useChatStore.setState({
+      terminalHistoryByConversationId: {
+        c: [
+          {
+            user,
+            assistant,
+            serverUserId: 'server-user',
+            serverAssistantId: 'server-reply',
+          },
+        ],
+      },
+    });
+    mocks.fetchMessages
+      .mockResolvedValueOnce({
+        messages: [
+          {
+            id: 'recent',
+            role: 'user',
+            content_blocks: [{ type: 'text', text: 'recent' }],
+            created_at: recent,
+          },
+        ],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        messages: [
+          {
+            id: 'server-user',
+            role: 'user',
+            content_blocks: [{ type: 'text', text: 'old' }],
+            created_at: old,
+          },
+          {
+            id: 'server-reply',
+            role: 'assistant',
+            content_blocks: [],
+            created_at: old,
+          },
+        ],
+        has_more: false,
+      });
+    await useChatStore.getState().loadMessages('c');
+    expect(
+      useChatStore.getState().messagesByConversationId.c.map((m) => m.id)
+    ).toEqual(['recent']);
+    await useChatStore.getState().loadMoreMessages('c');
+    expect(mocks.fetchMessages).toHaveBeenLastCalledWith('c', 200, 'recent');
+    expect(
+      useChatStore.getState().messagesByConversationId.c[1].streamError
+    ).toBe('Failed');
+  });
+
+  test('does not duplicate a terminal reply when pagination splits its turn', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'old',
+      createdAt,
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      streamError: 'Failed',
+      createdAt,
+    };
+    useChatStore.setState({
+      terminalHistoryByConversationId: {
+        c: [
+          {
+            user,
+            assistant,
+            serverUserId: 'server-user',
+            serverAssistantId: 'server-reply',
+          },
+        ],
+      },
+    });
+    mocks.fetchMessages
+      .mockResolvedValueOnce({
+        messages: [
+          {
+            id: 'server-reply',
+            role: 'assistant',
+            content_blocks: [],
+            created_at: createdAt,
+          },
+        ],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        messages: [
+          {
+            id: 'server-user',
+            role: 'user',
+            content_blocks: [{ type: 'text', text: 'old' }],
+            created_at: createdAt,
+          },
+        ],
+        has_more: false,
+      });
+    await useChatStore.getState().loadMessages('c');
+    await useChatStore.getState().loadMoreMessages('c');
+    expect(
+      useChatStore.getState().messagesByConversationId.c.map((m) => m.id)
+    ).toEqual(['server-user', 'server-reply']);
+    expect(
+      useChatStore.getState().messagesByConversationId.c[1].streamError
+    ).toBe('Failed');
+  });
+
+  test('removes a terminal conversation locally when deletion returns not found', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    useChatStore.setState({
+      conversations: [
+        { id: 'c', title: 'Chat', createdAt, lastMessageAt: createdAt },
+      ],
+      activeConversationId: 'c',
+      activeGeneralConversationId: 'c',
+      pendingHistoryByConversationId: { c: null },
+    });
+    mocks.deleteConversation.mockRejectedValue(
+      new ApiErrorImpl('Not found', 404, 'http_error')
+    );
+    await useChatStore.getState().deleteConversation('c');
+    expect(
+      useChatStore.getState().conversations.some((c) => c.id === 'c')
+    ).toBe(false);
+    expect(
+      useChatStore.getState().pendingHistoryByConversationId.c
+    ).toBeUndefined();
   });
 
   test('ignores conversation and message responses from a previous login', async () => {
@@ -1270,6 +1566,57 @@ describe('useChatStore', () => {
       useChatStore.getState().confirmedRecipeConversationIds.recipe
     ).toBeUndefined();
     expect(useChatStore.getState().error).toContain('no longer available');
+    mocks.fetchConversations.mockResolvedValue({ conversations: [] });
+    await useChatStore.getState().loadConversations();
+    expect(
+      useChatStore.getState().confirmedRecipeConversationIds.recipe
+    ).toBeUndefined();
+  });
+
+  test('does not abort a different recipe stream when selecting deleted history', async () => {
+    const mocks = await getMocks();
+    const createdAt = '2026-01-01T00:00:00Z';
+    const controller = new AbortController();
+    const recipeContext = {
+      recipeId: 'recipe',
+      recipeTitle: 'Soup',
+      isCurrent: true,
+    };
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'current',
+          title: 'Current',
+          createdAt,
+          lastMessageAt: createdAt,
+          recipeContext,
+        },
+        {
+          id: 'deleted',
+          title: 'Old',
+          createdAt,
+          lastMessageAt: createdAt,
+          recipeContext: { ...recipeContext, isCurrent: false },
+        },
+      ],
+      activeConversationId: 'current',
+      confirmedRecipeConversationIds: { recipe: 'current' },
+      streamingConversationId: 'current',
+      streamingMessageId: 'reply',
+      isStreaming: true,
+      _abortController: controller,
+    });
+    mocks.selectRecipeConversation.mockRejectedValue(
+      new ApiErrorImpl('Not found', 404, 'http_error')
+    );
+    expect(await useChatStore.getState().switchConversation('deleted')).toBe(
+      false
+    );
+    expect(controller.signal.aborted).toBe(false);
+    expect(useChatStore.getState().confirmedRecipeConversationIds.recipe).toBe(
+      'current'
+    );
+    useChatStore.getState().cancelPendingAssistantReply();
   });
 
   test('does not resume an older terminal recipe thread after the current thread changes', async () => {
@@ -1532,6 +1879,7 @@ describe('useChatStore', () => {
       'chat',
       JSON.stringify({
         state: {
+          accountId: 'test-user',
           conversations: [
             {
               id: 'legacy-draft',
@@ -2553,7 +2901,10 @@ describe('useChatStore', () => {
           finishStream = resolve;
         })
     );
-    useAuthStore.setState({ token: 'test-token', user: null });
+    useAuthStore.setState({
+      token: 'test-token',
+      user: { id: 'test-user', username: 'test', email: 'test@example.com' },
+    });
     await useChatStore.getState().createConversation('Chat');
     let request!: Promise<void>;
     act(() => {

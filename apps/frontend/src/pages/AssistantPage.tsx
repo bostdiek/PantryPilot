@@ -280,10 +280,14 @@ export default function AssistantPage() {
       displayedConversationId &&
       streamingConversationId === displayedConversationId
     ) {
+      lastAnnouncedMessageId.current = null;
       setAnnouncement('Nibble is typing.');
       return;
     }
-    if (!lastMessage || lastMessage.isStreaming) return;
+    if (!lastMessage || lastMessage.isStreaming) {
+      setAnnouncement('');
+      return;
+    }
 
     if (lastMessage.id === lastAnnouncedMessageId.current) return;
     lastAnnouncedMessageId.current = lastMessage.id;
@@ -295,7 +299,9 @@ export default function AssistantPage() {
           ?.filter((block) => block.type === 'text')
           .map((block) => block.text)
           .join(' ');
-      if (text) setAnnouncement(`Nibble: ${text}`);
+      setAnnouncement(text ? `Nibble: ${text}` : '');
+    } else {
+      setAnnouncement('');
     }
   }, [
     hasHydrated,

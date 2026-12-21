@@ -5,12 +5,20 @@ import { act } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { useChatStore } from '../../../stores/useChatStore';
+import { useAuthStore } from '../../../stores/useAuthStore';
+import { savePendingChatRecovery } from '../../../utils/sessionRecovery';
 import { ChatInput } from '../ChatInput';
 
 describe('ChatInput', () => {
   beforeEach(() => {
     vi.useRealTimers();
     localStorage.clear();
+    sessionStorage.clear();
+    useAuthStore.setState({
+      token: 'test-token',
+      user: { id: 'test-user', username: 'test', email: 'test@example.com' },
+      logoutReason: null,
+    });
 
     act(() => {
       useChatStore.setState({
@@ -106,6 +114,12 @@ describe('ChatInput', () => {
     expect(composer).toHaveValue('Recover this');
     await act(async () => finish());
     expect(composer).toHaveValue('');
+  });
+
+  test('restores a pending prompt for the verified account after navigation', () => {
+    savePendingChatRecovery('test-user', 'Recover this');
+    render(<ChatInput />);
+    expect(screen.getByLabelText('Message Nibble')).toHaveValue('Recover this');
   });
 
   test('Shift+Enter does not send', async () => {

@@ -11,6 +11,7 @@ import {
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import * as chatApi from '../../api/endpoints/chat';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { useChatStore } from '../../stores/useChatStore';
 import type { ChatStreamCallbacks } from '../../types/Chat';
 import AssistantPage from '../AssistantPage';
@@ -80,6 +81,11 @@ describe('AssistantPage', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     localStorage.clear();
+    useAuthStore.setState({
+      token: 'test-token',
+      user: { id: 'test-user', username: 'test', email: 'test@example.com' },
+      logoutReason: null,
+    });
 
     act(() => {
       useChatStore.setState({
@@ -97,7 +103,7 @@ describe('AssistantPage', () => {
         streamingConversationId: null,
         pendingHistoryByConversationId: {},
         terminalHistoryByConversationId: {},
-        accountId: null,
+        accountId: 'test-user',
         error: null,
         ...originalChatActions,
       });
@@ -163,6 +169,56 @@ describe('AssistantPage', () => {
     });
     renderAssistant();
     expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+  });
+  test('clears the pending announcement after switching or cancelling an empty reply', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'One', createdAt: now, lastMessageAt: now },
+        { id: 'c2', title: 'Two', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      isStreaming: true,
+      streamingConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            isStreaming: true,
+          },
+        ],
+        c2: [],
+      },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+    act(() => useChatStore.setState({ activeConversationId: 'c2' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    act(() => useChatStore.setState({ activeConversationId: 'c1' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+    act(() =>
+      useChatStore.setState({
+        isStreaming: false,
+        streamingConversationId: null,
+        messagesByConversationId: {
+          c1: [
+            {
+              id: 'reply',
+              conversationId: 'c1',
+              role: 'assistant',
+              createdAt: now,
+              blocks: [],
+            },
+          ],
+          c2: [],
+        },
+      })
+    );
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
   test('continues a single reply across navigation before, during, and after streaming', async () => {
     let callbacks: ChatStreamCallbacks = {};

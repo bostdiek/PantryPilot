@@ -1,6 +1,7 @@
 import { Send, Square } from 'lucide-react';
 import {
   useCallback,
+  useEffect,
   useState,
   type FormEvent,
   type KeyboardEvent,
@@ -8,6 +9,8 @@ import {
 
 import { useIsMobile } from '../../hooks/useMediaQuery';
 import { useChatStore } from '../../stores/useChatStore';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { takePendingChatRecovery } from '../../utils/sessionRecovery';
 import { Button } from '../ui/Button';
 import { Textarea } from '../ui/Textarea';
 
@@ -21,6 +24,7 @@ export function ChatInput({
   conversationId,
 }: ChatInputProps) {
   const [message, setMessage] = useState('');
+  const userId = useAuthStore((s) => s.user?.id);
   const isLoading = useChatStore((s) => s.isLoading);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const isActiveStream = useChatStore(
@@ -36,6 +40,12 @@ export function ChatInput({
     (s) => s.cancelPendingAssistantReply
   );
   const isMobile = useIsMobile();
+
+  useEffect(() => {
+    if (!userId) return;
+    const recovered = takePendingChatRecovery(userId);
+    if (recovered) setMessage((current) => current || recovered);
+  }, [userId]);
 
   const sendCurrentMessage = useCallback(async () => {
     const trimmed = message.trim();
