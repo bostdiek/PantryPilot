@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   groceryListsApi,
   type GroceryListIngredient,
   type GroceryListRequest,
+  type GroceryListResponse,
 } from '../api/endpoints/groceryLists';
 import { Stack } from '../components/layout';
 import { Button, Card, Container, LoadingSpinner } from '../components/ui';
@@ -59,6 +60,45 @@ function downloadCSV(csvContent: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+function formatQuantity(value: number): string {
+  return value % 1 === 0
+    ? value.toString()
+    : value.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function formatCopiedQuantity(value: number): string {
+  return value.toLocaleString('en-US', {
+    maximumFractionDigits: 6,
+    useGrouping: false,
+  });
+}
+
+function formatPlainTextList(ingredients: GroceryListIngredient[]): string {
+  return ingredients
+    .map((ingredient) => {
+      const name = ingredient.name.replace(/[\r\n]+/g, ' ').trim();
+      const unit = ingredient.quantity_unit.replace(/[\r\n]+/g, ' ').trim();
+      const quantityAndUnit = [
+        formatCopiedQuantity(ingredient.quantity_value),
+        unit,
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      return name
+        ? `${name}${quantityAndUnit ? ` (${quantityAndUnit})` : ''}`
+        : quantityAndUnit;
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+type CopyResult = {
+  list: GroceryListResponse;
+  status: 'copied' | 'failed';
+  text: string;
+};
+
 /**
  * Gets the current week's start and end dates (Sunday to Saturday)
  */
@@ -86,6 +126,11 @@ function GroceryListPage() {
 
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [endDate, setEndDate] = useState(defaultEndDate);
+  const [copyResult, setCopyResult] = useState<CopyResult | null>(null);
+  const [copyingList, setCopyingList] = useState<GroceryListResponse | null>(
+    null
+  );
+  const manualCopyRef = useRef<HTMLTextAreaElement>(null);
 
   const {
     data: groceryList,
@@ -93,6 +138,9 @@ function GroceryListPage() {
     error,
     execute: generateGroceryList,
   } = useApi(groceryListsApi.generateGroceryList);
+  const currentCopyResult =
+    copyResult?.list === groceryList ? copyResult : null;
+  const isCopyingCurrentList = copyingList === groceryList;
 
   // Auto-load grocery list when the selected date range changes.
   // include generateGroceryList in deps to satisfy exhaustive-deps
@@ -138,6 +186,38 @@ function GroceryListPage() {
     downloadCSV(csvContent, filename);
   };
 
+  const handleCopyList = async () => {
+    const listToCopy = groceryList;
+    if (!listToCopy?.ingredients.length) {
+      return;
+    }
+
+    const listText = formatPlainTextList(listToCopy.ingredients);
+
+    setCopyResult(null);
+    setCopyingList(listToCopy);
+
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard access is unavailable');
+      }
+
+      await navigator.clipboard.writeText(listText);
+      setCopyResult({ list: listToCopy, status: 'copied', text: '' });
+    } catch {
+      setCopyResult({ list: listToCopy, status: 'failed', text: listText });
+    } finally {
+      setCopyingList((current) => (current === listToCopy ? null : current));
+    }
+  };
+
+  useEffect(() => {
+    if (currentCopyResult?.status === 'failed') {
+      manualCopyRef.current?.focus();
+      manualCopyRef.current?.select();
+    }
+  }, [currentCopyResult]);
+
   const formatDate = (dateString: string): string => {
     return new Date(dateString).toLocaleDateString('en-US', {
       weekday: 'long',
@@ -145,13 +225,6 @@ function GroceryListPage() {
       month: 'long',
       day: 'numeric',
     });
-  };
-
-  const formatQuantity = (value: number): string => {
-    // Format to remove unnecessary decimal places
-    return value % 1 === 0
-      ? value.toString()
-      : value.toFixed(2).replace(/\.?0+$/, '');
   };
 
   return (
@@ -241,7 +314,7 @@ function GroceryListPage() {
         {groceryList && !loading && (
           <Card variant="default">
             <div className="p-6">
-              <div className="mb-6 flex items-center justify-between">
+              <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-lg font-semibold">Your Grocery List</h2>
                   <p className="text-sm text-gray-600">
@@ -255,11 +328,42 @@ function GroceryListPage() {
                 </div>
 
                 {groceryList.ingredients.length > 0 && (
-                  <Button variant="secondary" onClick={handleExportCSV}>
-                    Export CSV
-                  </Button>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      variant="primary"
+                      onClick={handleCopyList}
+                      disabled={isCopyingCurrentList}
+                    >
+                      {isCopyingCurrentList ? 'Copying...' : 'Copy list'}
+                    </Button>
+                    <Button variant="secondary" onClick={handleExportCSV}>
+                      Export CSV
+                    </Button>
+                  </div>
                 )}
               </div>
+
+              {currentCopyResult?.status === 'copied' && (
+                <p className="mb-4 text-sm text-green-700" role="status">
+                  List copied. Paste it into AnyList or OurGroceries when you’re
+                  ready.
+                </p>
+              )}
+              {currentCopyResult?.status === 'failed' && (
+                <div className="mb-6 space-y-2">
+                  <p className="text-sm text-red-700" role="alert">
+                    Couldn’t copy automatically. The list is selected below so
+                    you can copy it manually.
+                  </p>
+                  <textarea
+                    ref={manualCopyRef}
+                    aria-label="Grocery list text to copy manually"
+                    className="min-h-32 w-full rounded-md border border-gray-300 p-3 text-sm"
+                    readOnly
+                    value={currentCopyResult.text}
+                  />
+                </div>
+              )}
 
               {groceryList.ingredients.length === 0 ? (
                 <div className="py-8 text-center">
@@ -309,6 +413,56 @@ function GroceryListPage() {
                     </tbody>
                   </table>
                 </div>
+              )}
+
+              {groceryList.ingredients.length > 0 && (
+                <section
+                  aria-labelledby="grocery-list-sharing"
+                  className="mt-6 rounded-md bg-gray-50 p-4"
+                >
+                  <h3
+                    id="grocery-list-sharing"
+                    className="mb-2 font-medium text-gray-900"
+                  >
+                    Use this list in another app
+                  </h3>
+                  <ul className="space-y-2 text-sm text-gray-700">
+                    <li>
+                      <strong>AnyList:</strong> Open your list in the mobile app
+                      or on AnyList.com and paste the copied lines into the item
+                      entry field. Using AnyList.com on desktop requires AnyList
+                      Complete.{' '}
+                      <a
+                        href="https://www.anylist.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-blue-700 underline hover:text-blue-800"
+                      >
+                        Open AnyList website
+                        <span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    </li>
+                    <li>
+                      <strong>OurGroceries:</strong> On the OurGroceries
+                      website, use its import option to paste the copied lines
+                      into a list.{' '}
+                      <a
+                        href="https://www.ourgroceries.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-blue-700 underline hover:text-blue-800"
+                      >
+                        Open OurGroceries website
+                        <span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    </li>
+                  </ul>
+                  <p className="mt-2 text-xs text-gray-600">
+                    Quantities and units stay in the item text; whether an app
+                    separates them into quantity fields may vary. Copying stays
+                    on your device—nothing is sent to either service.
+                  </p>
+                </section>
               )}
             </div>
           </Card>

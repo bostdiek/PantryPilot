@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { groceryListsApi } from '../../api/endpoints/groceryLists';
 import GroceryListPage from '../GroceryListPage';
 
@@ -18,8 +18,21 @@ const Wrapper = ({ children }: { children: React.ReactNode }) => (
 );
 
 describe('GroceryListPage', () => {
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+    navigator,
+    'clipboard'
+  );
+
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, 'clipboard', clipboardDescriptor);
+    } else {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 
   it('renders grocery list page with date inputs', async () => {
@@ -165,6 +178,149 @@ describe('GroceryListPage', () => {
     expect(
       screen.getByRole('button', { name: 'Export CSV' })
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Open AnyList website/ })
+    ).toHaveAttribute('href', 'https://www.anylist.com/');
+    expect(
+      screen.getByRole('link', { name: /Open OurGroceries website/ })
+    ).toHaveAttribute('href', 'https://www.ourgroceries.com/');
+  });
+
+  it('copies one ingredient per line and reports success only after the write completes', async () => {
+    let resolveWrite: (() => void) | undefined;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve;
+        })
+    );
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    vi.mocked(groceryListsApi.generateGroceryList).mockResolvedValue({
+      start_date: '2024-01-01',
+      end_date: '2024-01-07',
+      ingredients: [
+        {
+          id: '1',
+          name: 'Tomatoes',
+          quantity_value: 2,
+          quantity_unit: 'cups',
+          recipes: ['Pasta'],
+        },
+        {
+          id: '2',
+          name: 'Onions',
+          quantity_value: 0.125,
+          quantity_unit: 'pieces',
+          recipes: ['Soup'],
+        },
+      ],
+      total_meals: 2,
+    });
+
+    render(<GroceryListPage />, { wrapper: Wrapper });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy list' }));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        'Tomatoes (2 cups)\nOnions (0.125 pieces)'
+      );
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    resolveWrite?.();
+
+    expect(await screen.findByRole('status')).toHaveTextContent('List copied.');
+  });
+
+  it('provides selected plain text for manual copying when clipboard access fails', async () => {
+    const writeText = vi
+      .fn()
+      .mockRejectedValue(new Error('Clipboard permission denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    vi.mocked(groceryListsApi.generateGroceryList).mockResolvedValue({
+      start_date: '2024-01-01',
+      end_date: '2024-01-07',
+      ingredients: [
+        {
+          id: '1',
+          name: 'Tomatoes',
+          quantity_value: 2,
+          quantity_unit: 'cups',
+          recipes: ['Pasta'],
+        },
+      ],
+      total_meals: 1,
+    });
+
+    render(<GroceryListPage />, { wrapper: Wrapper });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy list' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t copy automatically.'
+    );
+    const manualCopyField = screen.getByRole('textbox', {
+      name: 'Grocery list text to copy manually',
+    }) as HTMLTextAreaElement;
+    expect(manualCopyField.value).toBe('Tomatoes (2 cups)');
+    expect(manualCopyField.selectionEnd).toBe(manualCopyField.value.length);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('clears copy feedback when a different grocery list loads', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(new Error('Denied')),
+      },
+    });
+
+    const firstList = {
+      start_date: '2024-01-01',
+      end_date: '2024-01-07',
+      ingredients: [
+        {
+          id: '1',
+          name: 'Tomatoes',
+          quantity_value: 2,
+          quantity_unit: 'cups',
+          recipes: ['Pasta'],
+        },
+      ],
+      total_meals: 1,
+    };
+    vi.mocked(groceryListsApi.generateGroceryList)
+      .mockResolvedValueOnce(firstList)
+      .mockResolvedValueOnce({
+        ...firstList,
+        ingredients: [{ ...firstList.ingredients[0], name: 'Carrots' }],
+      });
+
+    render(<GroceryListPage />, { wrapper: Wrapper });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy list' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Update Grocery List' })
+    );
+
+    expect(await screen.findByText('Carrots')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('textbox', {
+        name: 'Grocery list text to copy manually',
+      })
+    ).not.toBeInTheDocument();
   });
 
   it('displays empty state when no ingredients found', async () => {
@@ -191,6 +347,9 @@ describe('GroceryListPage', () => {
         'Try selecting a different date range or adding recipes to your meal plan.'
       )
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Copy list' })
+    ).not.toBeInTheDocument();
   });
 
   it('displays error message when API call fails', async () => {
