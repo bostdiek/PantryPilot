@@ -80,9 +80,11 @@ by revisions. Images accumulate until a reference-aware retention policy is in
 place; verify revision references before any manual cleanup.
 
 Manual workflow dispatch requires the exact `sha256:...` image digest from the
-target environment's build and its full source commit SHA. Run the deployment
-workflow from the current deployment-automation branch, not the historical
-source ref. The workflow checks the image's source commit label and baked-in
+target environment's build and its full source commit SHA. Dispatch **Deploy to
+Prod** from `production` and **Deploy to Dev** from `main`, not from the
+historical source ref. Do not dispatch **Deploy to Prod** from `main`: it would
+apply that branch's unreleased deployment scripts and infrastructure to production.
+The workflow checks the image's source commit label and baked-in
 build identity, uses that commit's migrations and frontend, and uses the
 selected workflow branch's deployment scripts and infrastructure. These
 metadata checks do not prove the image implements the version endpoint; the
