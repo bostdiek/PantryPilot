@@ -94,6 +94,8 @@ export interface ChatState {
 
   /** Whether there are older messages to load for each conversation */
   hasPreviousMessagesByConversationId: Record<string, boolean>;
+  /** Oldest message returned by the server, excluding local overlays. */
+  oldestServerMessageIdByConversationId: Record<string, string>;
 
   loadConversations: () => Promise<void>;
   loadMessages: (conversationId: string) => Promise<void>;
@@ -204,11 +206,11 @@ function previousHistoryAnchor(
 ): string | undefined {
   const previous = messages.slice(0, userIndex).reverse();
   for (const message of previous) {
-    if (message.isLocalOnly) continue;
     const terminal = terminalHistory.find(
       (entry) => entry.assistant.id === message.id
     );
-    return terminal?.serverAssistantId ?? message.id;
+    if (terminal) return terminal.serverAssistantId ?? message.id;
+    if (!message.isLocalOnly) return message.id;
   }
   return undefined;
 }
@@ -243,7 +245,9 @@ function reconcileStreamHistory(
         !server.some(
           (message) =>
             message.id === terminal.serverUserId ||
-            message.id === terminal.serverAssistantId
+            message.id === terminal.serverAssistantId ||
+            message.id === terminal.user.id ||
+            message.id === terminal.assistant.id
         )
       ) {
         return terminal;
@@ -421,8 +425,8 @@ function mergeTerminalHistory(
       terminal,
       messages: [
         ...server.slice(0, position),
-        terminal.user,
-        terminal.assistant,
+        { ...terminal.user, isLocalOnly: true },
+        { ...terminal.assistant, isLocalOnly: true },
         ...server.slice(position),
       ],
     };
@@ -433,7 +437,7 @@ function mergeTerminalHistory(
       terminal: { ...terminal, serverUserId: server[matchedUserIndex].id },
       messages: [
         ...server.slice(0, matchedUserIndex + 1),
-        terminal.assistant,
+        { ...terminal.assistant, isLocalOnly: true },
         ...server.slice(matchedUserIndex + 1),
       ],
     };
@@ -530,6 +534,7 @@ function reconcileLoadedConversationState(
   | 'confirmedRecipeConversationIds'
   | 'messagesByConversationId'
   | 'hasPreviousMessagesByConversationId'
+  | 'oldestServerMessageIdByConversationId'
   | 'pendingHistoryByConversationId'
   | 'terminalHistoryByConversationId'
 > {
@@ -655,6 +660,9 @@ function reconcileLoadedConversationState(
   const hasPreviousMessagesByConversationId = {
     ...state.hasPreviousMessagesByConversationId,
   };
+  const oldestServerMessageIdByConversationId = {
+    ...state.oldestServerMessageIdByConversationId,
+  };
   const pendingHistoryByConversationId = {
     ...state.pendingHistoryByConversationId,
   };
@@ -665,6 +673,7 @@ function reconcileLoadedConversationState(
     if (preservedThreadIds.has(conversationId)) return;
     delete messagesByConversationId[conversationId];
     delete hasPreviousMessagesByConversationId[conversationId];
+    delete oldestServerMessageIdByConversationId[conversationId];
     delete pendingHistoryByConversationId[conversationId];
     delete terminalHistoryByConversationId[conversationId];
   });
@@ -682,6 +691,7 @@ function reconcileLoadedConversationState(
     confirmedRecipeConversationIds,
     messagesByConversationId,
     hasPreviousMessagesByConversationId,
+    oldestServerMessageIdByConversationId,
     pendingHistoryByConversationId,
     terminalHistoryByConversationId,
     activeConversationId,
@@ -723,6 +733,9 @@ function removeRecipeContextState(
   const hasPreviousMessagesByConversationId = {
     ...state.hasPreviousMessagesByConversationId,
   };
+  const oldestServerMessageIdByConversationId = {
+    ...state.oldestServerMessageIdByConversationId,
+  };
   const pendingHistoryByConversationId = {
     ...state.pendingHistoryByConversationId,
   };
@@ -732,6 +745,7 @@ function removeRecipeContextState(
   inaccessibleIds.forEach((id) => {
     delete messagesByConversationId[id];
     delete hasPreviousMessagesByConversationId[id];
+    delete oldestServerMessageIdByConversationId[id];
     delete pendingHistoryByConversationId[id];
     delete terminalHistoryByConversationId[id];
   });
@@ -760,6 +774,7 @@ function removeRecipeContextState(
     ),
     messagesByConversationId,
     hasPreviousMessagesByConversationId,
+    oldestServerMessageIdByConversationId,
     pendingHistoryByConversationId,
     terminalHistoryByConversationId,
     activeRecipeConversationIds,
@@ -820,6 +835,7 @@ export const useChatStore = create<ChatState>()(
       confirmedRecipeConversationIds: {},
       messagesByConversationId: {},
       hasPreviousMessagesByConversationId: {},
+      oldestServerMessageIdByConversationId: {},
       isLoading: false,
       isStreaming: false,
       streamingMessageId: null,
@@ -920,6 +936,15 @@ export const useChatStore = create<ChatState>()(
               ...state.pendingHistoryByConversationId,
             };
             delete pendingHistoryByConversationId[conversationId];
+            const oldestServerMessageIdByConversationId = {
+              ...state.oldestServerMessageIdByConversationId,
+            };
+            if (messages[0]) {
+              oldestServerMessageIdByConversationId[conversationId] =
+                messages[0].id;
+            } else {
+              delete oldestServerMessageIdByConversationId[conversationId];
+            }
             return {
               pendingHistoryByConversationId,
               terminalHistoryByConversationId:
@@ -937,6 +962,7 @@ export const useChatStore = create<ChatState>()(
                 ...state.hasPreviousMessagesByConversationId,
                 [conversationId]: response.has_more,
               },
+              oldestServerMessageIdByConversationId,
             };
           });
         } catch (err) {
@@ -950,12 +976,28 @@ export const useChatStore = create<ChatState>()(
 
       loadMoreMessages: async (conversationId: string) => {
         const generation = chatSessionGeneration;
-        const existingMessages =
-          get().messagesByConversationId[conversationId] ?? [];
-        if (existingMessages.length === 0) return;
-
-        // Use the oldest message's ID as the cursor
-        const oldestMessageId = existingMessages[0].id;
+        const hasCurrentCursor = () => {
+          const state = get();
+          const cursor =
+            state.oldestServerMessageIdByConversationId[conversationId];
+          return (
+            cursor &&
+            state.messagesByConversationId[conversationId]?.some(
+              (message) => message.id === cursor && !message.isLocalOnly
+            )
+          );
+        };
+        if (!hasCurrentCursor()) {
+          await get().loadMessages(conversationId);
+          if (generation !== chatSessionGeneration) return;
+        }
+        const oldestMessageId =
+          get().oldestServerMessageIdByConversationId[conversationId];
+        if (!oldestMessageId || !hasCurrentCursor()) {
+          set({ error: 'Unable to load older messages. Please try again.' });
+          return;
+        }
+        if (!get().hasPreviousMessagesByConversationId[conversationId]) return;
 
         set({ isLoading: true, error: null });
         try {
@@ -987,44 +1029,55 @@ export const useChatStore = create<ChatState>()(
             };
           });
           set((state) => {
+            if (
+              state.oldestServerMessageIdByConversationId[conversationId] !==
+              oldestMessageId
+            )
+              return {};
             const terminalHistory =
               state.terminalHistoryByConversationId[conversationId] ?? [];
-            let overlaidOlderMessages = olderMessages;
-            const updatedTerminals = terminalHistory.map((terminal) => {
-              if (
-                !olderMessages.some(
-                  (message, index) =>
-                    message.id === terminal.serverAssistantId ||
-                    (!terminal.serverAssistantId &&
-                      message.id === terminal.serverUserId &&
-                      olderMessages[index + 1]?.role === 'assistant')
-                )
-              )
-                return terminal;
-              const result = mergeTerminalHistory(
-                overlaidOlderMessages,
-                terminal
-              );
-              overlaidOlderMessages = result.messages;
-              return result.terminal;
-            });
+            const localTerminalIds = new Set(
+              terminalHistory.flatMap((terminal) => [
+                terminal.user.id,
+                terminal.assistant.id,
+              ])
+            );
+            const existing = (
+              state.messagesByConversationId[conversationId] ?? []
+            ).filter(
+              (message) =>
+                !(message.isLocalOnly && localTerminalIds.has(message.id))
+            );
+            const messages = [...olderMessages, ...existing];
+            const reconciled = reconcileStreamHistory(
+              [],
+              messages,
+              null,
+              terminalHistory,
+              false,
+              response.has_more
+            );
+            if (!reconciled) return {};
             return {
               messagesByConversationId: {
                 ...state.messagesByConversationId,
-                [conversationId]: [
-                  ...overlaidOlderMessages,
-                  ...(state.messagesByConversationId[conversationId] ?? []),
-                ],
+                [conversationId]: reconciled.messages,
               },
               terminalHistoryByConversationId: terminalHistory.length
                 ? {
                     ...state.terminalHistoryByConversationId,
-                    [conversationId]: updatedTerminals,
+                    [conversationId]: reconciled.terminalHistory,
                   }
                 : state.terminalHistoryByConversationId,
               hasPreviousMessagesByConversationId: {
                 ...state.hasPreviousMessagesByConversationId,
                 [conversationId]: response.has_more,
+              },
+              oldestServerMessageIdByConversationId: {
+                ...state.oldestServerMessageIdByConversationId,
+                ...(olderMessages[0]
+                  ? { [conversationId]: olderMessages[0].id }
+                  : {}),
               },
             };
           });
@@ -1432,6 +1485,10 @@ export const useChatStore = create<ChatState>()(
                 ...hasPreviousMessagesByConversationId
               } = state.hasPreviousMessagesByConversationId;
               const {
+                [id]: _removedCursor,
+                ...oldestServerMessageIdByConversationId
+              } = state.oldestServerMessageIdByConversationId;
+              const {
                 [id]: _removedPendingHistory,
                 ...pendingHistoryByConversationId
               } = state.pendingHistoryByConversationId;
@@ -1454,6 +1511,7 @@ export const useChatStore = create<ChatState>()(
                     : state.confirmedRecipeConversationIds,
                 messagesByConversationId,
                 hasPreviousMessagesByConversationId,
+                oldestServerMessageIdByConversationId,
                 pendingHistoryByConversationId,
                 terminalHistoryByConversationId,
               };
@@ -1482,6 +1540,10 @@ export const useChatStore = create<ChatState>()(
               ...hasPreviousMessagesByConversationId
             } = state.hasPreviousMessagesByConversationId;
             const {
+              [id]: _removedCursor,
+              ...oldestServerMessageIdByConversationId
+            } = state.oldestServerMessageIdByConversationId;
+            const {
               [id]: _removedPendingHistory,
               ...pendingHistoryByConversationId
             } = state.pendingHistoryByConversationId;
@@ -1505,6 +1567,7 @@ export const useChatStore = create<ChatState>()(
               conversations: updatedConversations,
               messagesByConversationId,
               hasPreviousMessagesByConversationId,
+              oldestServerMessageIdByConversationId,
               pendingHistoryByConversationId,
               terminalHistoryByConversationId,
               activeConversationId: nextActiveConversationId,
@@ -2119,12 +2182,19 @@ export const useChatStore = create<ChatState>()(
       },
 
       clearConversation: (id: string) => {
-        set((state) => ({
-          messagesByConversationId: {
-            ...state.messagesByConversationId,
-            [id]: [],
-          },
-        }));
+        set((state) => {
+          const {
+            [id]: _removedCursor,
+            ...oldestServerMessageIdByConversationId
+          } = state.oldestServerMessageIdByConversationId;
+          return {
+            messagesByConversationId: {
+              ...state.messagesByConversationId,
+              [id]: [],
+            },
+            oldestServerMessageIdByConversationId,
+          };
+        });
       },
 
       acceptAction: async (actionId: string) => {
@@ -2203,7 +2273,12 @@ export const useChatStore = create<ChatState>()(
       merge: (persistedState, currentState) => {
         const persisted = persistedState as PersistedChatState | undefined;
         if (!persisted?.accountId) return currentState;
-        return { ...currentState, ...persisted };
+        return {
+          ...currentState,
+          ...persisted,
+          oldestServerMessageIdByConversationId:
+            persisted.oldestServerMessageIdByConversationId ?? {},
+        };
       },
       partialize: (state) => ({
         conversations: state.conversations,
@@ -2213,6 +2288,8 @@ export const useChatStore = create<ChatState>()(
         messagesByConversationId: state.messagesByConversationId,
         hasPreviousMessagesByConversationId:
           state.hasPreviousMessagesByConversationId,
+        oldestServerMessageIdByConversationId:
+          state.oldestServerMessageIdByConversationId,
         pendingHistoryByConversationId: state.pendingHistoryByConversationId,
         terminalHistoryByConversationId: state.terminalHistoryByConversationId,
         accountId: state.accountId,
@@ -2232,6 +2309,7 @@ export const useChatStore = create<ChatState>()(
             state.confirmedRecipeConversationIds = {};
             state.messagesByConversationId = {};
             state.hasPreviousMessagesByConversationId = {};
+            state.oldestServerMessageIdByConversationId = {};
             state.pendingHistoryByConversationId = {};
             state.terminalHistoryByConversationId = {};
           }
@@ -2289,6 +2367,7 @@ useAuthStore.subscribe?.((state, previous) => {
     confirmedRecipeConversationIds: {},
     messagesByConversationId: {},
     hasPreviousMessagesByConversationId: {},
+    oldestServerMessageIdByConversationId: {},
     pendingHistoryByConversationId: {},
     terminalHistoryByConversationId: {},
     isLoading: false,

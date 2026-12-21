@@ -84,6 +84,7 @@ describe('useChatStore', () => {
         confirmedRecipeConversationIds: {},
         messagesByConversationId: {},
         hasPreviousMessagesByConversationId: {},
+        oldestServerMessageIdByConversationId: {},
         isLoading: false,
         isStreaming: false,
         streamingMessageId: null,
@@ -376,6 +377,174 @@ describe('useChatStore', () => {
       useChatStore.getState().messagesByConversationId.c[1].streamError
     ).toBe('Failed');
   });
+
+  test.each(['latest', 'older'])(
+    'restores an unresolved streamed assistant ID in the %s page',
+    async (page) => {
+      const mocks = await getMocks();
+      const old = '2026-01-01T00:00:00Z';
+      const recent = '2026-01-02T00:00:00Z';
+      const user = {
+        id: 'local-user',
+        conversationId: 'c',
+        role: 'user' as const,
+        content: 'old',
+        createdAt: old,
+      };
+      const assistant = {
+        id: 'streamed-reply',
+        conversationId: 'c',
+        role: 'assistant' as const,
+        blocks: [{ type: 'text' as const, text: 'Partial' }],
+        streamError: 'Failed',
+        createdAt: old,
+      };
+      const reply = {
+        id: 'streamed-reply',
+        role: 'assistant',
+        content_blocks: [],
+        created_at: old,
+      };
+      const newest = {
+        id: 'recent',
+        role: 'user',
+        content_blocks: [{ type: 'text', text: 'recent' }],
+        created_at: recent,
+      };
+      useChatStore.setState({
+        terminalHistoryByConversationId: { c: [{ user, assistant }] },
+      });
+      mocks.fetchMessages.mockResolvedValueOnce({
+        messages: page === 'latest' ? [reply, newest] : [newest],
+        has_more: true,
+      });
+      if (page === 'older') {
+        mocks.fetchMessages.mockResolvedValueOnce({
+          messages: [reply],
+          has_more: false,
+        });
+      }
+
+      await useChatStore.getState().loadMessages('c');
+      if (page === 'older') await useChatStore.getState().loadMoreMessages('c');
+      const replies = useChatStore
+        .getState()
+        .messagesByConversationId.c.filter(
+          (message) => message.id === reply.id
+        );
+      expect(replies).toHaveLength(1);
+      expect(replies[0]).toMatchObject({
+        streamError: 'Failed',
+        blocks: [{ type: 'text', text: 'Partial' }],
+      });
+    }
+  );
+
+  test('restores an unsaved older turn using its anchor across multiple pages', async () => {
+    const mocks = await getMocks();
+    const user = {
+      id: 'local-user',
+      conversationId: 'c',
+      role: 'user' as const,
+      content: 'Offline prompt',
+      createdAt: '2026-01-02T00:00:00Z',
+    };
+    const assistant = {
+      id: 'local-reply',
+      conversationId: 'c',
+      role: 'assistant' as const,
+      streamError: 'Offline',
+      createdAt: user.createdAt,
+    };
+    const message = (id: string, createdAt: string) => ({
+      id,
+      role: 'assistant',
+      content_blocks: [],
+      created_at: createdAt,
+    });
+    useChatStore.setState({
+      terminalHistoryByConversationId: {
+        c: [{ user, assistant, previousMessageId: 'anchor' }],
+      },
+    });
+    mocks.fetchMessages
+      .mockResolvedValueOnce({
+        messages: [message('recent', '2026-01-04T00:00:00Z')],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        messages: [message('anchor', '2026-01-01T00:00:00Z')],
+        has_more: true,
+      })
+      .mockResolvedValueOnce({
+        messages: [message('older', '2025-12-01T00:00:00Z')],
+        has_more: false,
+      });
+
+    await useChatStore.getState().loadMessages('c');
+    await useChatStore.getState().loadMoreMessages('c');
+    await useChatStore.getState().loadMoreMessages('c');
+    expect(mocks.fetchMessages).toHaveBeenLastCalledWith('c', 200, 'anchor');
+    const messages = useChatStore.getState().messagesByConversationId.c;
+    expect(messages.map((message) => message.id)).toEqual([
+      'older',
+      'anchor',
+      'local-user',
+      'local-reply',
+      'recent',
+    ]);
+    expect(messages[3].streamError).toBe('Offline');
+  });
+
+  test.each(['missing', 'evicted'])(
+    'refreshes history before pagination when its server cursor is %s',
+    async (cursorState) => {
+      const mocks = await getMocks();
+      const createdAt = '2026-01-02T00:00:00Z';
+      useChatStore.setState({
+        messagesByConversationId: {
+          c: [{ id: 'local', conversationId: 'c', role: 'user', createdAt }],
+        },
+        hasPreviousMessagesByConversationId: { c: true },
+        oldestServerMessageIdByConversationId:
+          cursorState === 'evicted' ? { c: 'evicted-server-id' } : {},
+      });
+      mocks.fetchMessages
+        .mockResolvedValueOnce({
+          messages: [
+            {
+              id: 'server-cursor',
+              role: 'user',
+              content_blocks: [{ type: 'text', text: 'Recent' }],
+              created_at: createdAt,
+            },
+          ],
+          has_more: true,
+        })
+        .mockResolvedValueOnce({
+          messages: [
+            {
+              id: 'older',
+              role: 'user',
+              content_blocks: [{ type: 'text', text: 'Older' }],
+              created_at: '2026-01-01T00:00:00Z',
+            },
+          ],
+          has_more: false,
+        });
+      await useChatStore.getState().loadMoreMessages('c');
+      expect(mocks.fetchMessages).toHaveBeenNthCalledWith(1, 'c', 200);
+      expect(mocks.fetchMessages).toHaveBeenNthCalledWith(
+        2,
+        'c',
+        200,
+        'server-cursor'
+      );
+      expect(
+        useChatStore.getState().messagesByConversationId.c.map((m) => m.id)
+      ).toEqual(['older', 'server-cursor']);
+    }
+  );
 
   test('removes a terminal conversation locally when deletion returns not found', async () => {
     const mocks = await getMocks();
@@ -2250,6 +2419,9 @@ describe('useChatStore', () => {
           ],
         },
         hasPreviousMessagesByConversationId: { [conversationId]: true },
+        oldestServerMessageIdByConversationId: {
+          [conversationId]: oldestMsgId,
+        },
       });
     });
 
@@ -2297,6 +2469,9 @@ describe('useChatStore', () => {
           ],
         },
         hasPreviousMessagesByConversationId: { [conversationId]: true },
+        oldestServerMessageIdByConversationId: {
+          [conversationId]: 'msg-recent',
+        },
       });
     });
 
