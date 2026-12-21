@@ -4,6 +4,7 @@ Manages scheduled jobs for:
 - AI-generated chat title generation (every 10 minutes)
 - 90-day chat message retention cleanup (daily at 3 AM UTC)
 - 1-hour AI draft expiration cleanup (every 15 minutes)
+- Expired chat deletion marker cleanup (every 15 minutes)
 """
 
 import logging
@@ -18,12 +19,12 @@ from apscheduler.triggers.cron import CronTrigger  # type: ignore[import-untyped
 from apscheduler.triggers.interval import (  # type: ignore[import-untyped]
     IntervalTrigger,
 )
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crud.ai_drafts import cleanup_expired_drafts
 from dependencies.db import AsyncSessionLocal
-from models.chat_conversations import ChatConversation
+from models.chat_conversations import ChatConversation, DeletedChatConversation
 from models.chat_messages import ChatMessage
 from services.chat_retention import enforce_chat_message_retention
 from services.chat_title_generator import generate_conversation_title
@@ -196,6 +197,20 @@ async def run_draft_cleanup() -> None:
         logger.error(f"AI draft cleanup failed: {e}", exc_info=True)
 
 
+async def run_deleted_chat_cleanup() -> None:
+    """Remove expired deletion markers after creation authorizations expire."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                delete(DeletedChatConversation).where(
+                    DeletedChatConversation.expires_at <= func.now()
+                )
+            )
+            await db.commit()
+    except Exception as e:
+        logger.error("Deleted chat cleanup failed: %s", e, exc_info=True)
+
+
 def setup_scheduler() -> AsyncIOScheduler:
     """Initialize APScheduler with all background jobs.
 
@@ -203,6 +218,7 @@ def setup_scheduler() -> AsyncIOScheduler:
     - Title generation: Every 10 minutes
     - Chat cleanup: Daily at 3:00 AM UTC (90-day retention)
     - Draft cleanup: Every 15 minutes (1-hour expiration)
+    - Deleted chat cleanup: Every 15 minutes (2-hour retention)
     """
     global scheduler
     scheduler = AsyncIOScheduler(timezone="UTC")
@@ -234,9 +250,17 @@ def setup_scheduler() -> AsyncIOScheduler:
         replace_existing=True,
     )
 
+    scheduler.add_job(
+        run_deleted_chat_cleanup,
+        trigger=IntervalTrigger(minutes=15),
+        id="cleanup_deleted_chats",
+        name="Expired deleted chat cleanup",
+        replace_existing=True,
+    )
+
     logger.info(
         "Scheduler configured: title generation (10 min), "
-        "chat cleanup (daily 3 AM), draft cleanup (15 min)"
+        "chat cleanup (daily 3 AM), draft and deleted chat cleanup (15 min)"
     )
     return scheduler
 

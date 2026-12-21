@@ -1034,6 +1034,9 @@ async def test_delete_conversation_not_found() -> None:
             # Conversation not found
             return _ExecuteResult(single=None)
 
+        async def scalar(self, stmt):
+            return 0
+
         async def get(self, model, key):
             return None
 
@@ -1080,6 +1083,9 @@ async def test_delete_conversation_wrong_user() -> None:
         async def execute(self, stmt):
             # Query filters by both conversation_id and user_id, so returns None
             return _ExecuteResult(single=None)
+
+        async def scalar(self, stmt):
+            return 0
 
         async def get(self, model, key):
             return None

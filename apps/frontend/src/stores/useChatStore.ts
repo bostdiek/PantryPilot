@@ -2129,7 +2129,8 @@ export const useChatStore = create<ChatState>()(
           },
           conversation?.title || undefined,
           requestTelemetry,
-          storeAbortController.signal
+          storeAbortController.signal,
+          conversation?.isLocalOnly === true
         );
 
         if (

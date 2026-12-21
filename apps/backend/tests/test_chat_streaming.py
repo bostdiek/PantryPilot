@@ -268,13 +268,20 @@ def mock_chat_agent() -> Generator[object, None, None]:
 async def test_stream_chat_message_success(
     async_client: AsyncClient,
     mock_chat_agent: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Test successful chat message streaming with SSE events."""
     conversation_id = uuid4()
 
+    monkeypatch.setattr(
+        "api.v1.chat.verify_chat_creation_authorization", lambda *_: True
+    )
     response = await async_client.post(
         f"/api/v1/chat/conversations/{conversation_id}/messages/stream",
-        json={"content": "Hello Nibble, who are you?"},
+        json={
+            "content": "Hello Nibble, who are you?",
+            "creation_authorization": "test-authorization",
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -628,6 +635,7 @@ async def test_get_or_create_conversation_hides_cross_user_collision() -> None:
 async def test_get_or_create_conversation_creates_genuinely_absent_id() -> None:
     """A genuinely unused client-selected ID retains create-on-stream behavior."""
     from api.v1.chat import _get_or_create_conversation
+    from core.security import generate_chat_creation_authorization
 
     conversation_id = uuid4()
     current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
@@ -638,6 +646,9 @@ async def test_get_or_create_conversation_creates_genuinely_absent_id() -> None:
         conversation_id=conversation_id,
         current_user=current_user,
         title="New conversation",
+        creation_authorization=generate_chat_creation_authorization(
+            current_user.id, conversation_id
+        ),
     )
 
     assert conversation.id == conversation_id

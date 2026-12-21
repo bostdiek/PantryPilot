@@ -2820,7 +2820,8 @@ describe('useChatStore', () => {
         requestId: 'store-req-id',
         featureName: 'assistant',
       }),
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      true
     );
 
     // Should have user message and streaming assistant placeholder

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -17,8 +20,11 @@ from api.v1.chat import (
     _get_or_create_conversation,
     _lock_owned_recipe,
     _persist_contextual_conversation,
+    authorize_conversation_creation,
     delete_conversation,
 )
+from core.scheduler import run_deleted_chat_cleanup
+from core.security import generate_chat_creation_authorization
 from models.base import Base
 from models.chat_conversations import ChatConversation, DeletedChatConversation
 from models.recipes_names import Recipe
@@ -43,7 +49,11 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
     )
     try:
         async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+            await connection.run_sync(
+                lambda sync_connection: Base.metadata.create_all(
+                    sync_connection, checkfirst=False
+                )
+            )
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         user_id = uuid4()
         other_user_id = uuid4()
@@ -70,18 +80,30 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
 
         missing_id = uuid4()
         async with sessions() as session:
+            missing_authorization = (
+                await authorize_conversation_creation(missing_id, user, session)
+            )["creation_authorization"]
+        async with sessions() as session:
             with pytest.raises(HTTPException) as missing:
                 await delete_conversation(missing_id, user, session)
             assert missing.value.status_code == 404
         async with sessions() as session:
             with pytest.raises(HTTPException) as deleted:
                 await _get_or_create_conversation(
-                    session, conversation_id=missing_id, current_user=user
+                    session,
+                    conversation_id=missing_id,
+                    current_user=user,
+                    creation_authorization=missing_authorization,
                 )
             assert deleted.value.status_code == 404
         async with sessions() as session:
             other_conversation = await _get_or_create_conversation(
-                session, conversation_id=missing_id, current_user=other_user
+                session,
+                conversation_id=missing_id,
+                current_user=other_user,
+                creation_authorization=generate_chat_creation_authorization(
+                    other_user_id, missing_id
+                ),
             )
             assert other_conversation.user_id == other_user_id
 
@@ -102,7 +124,12 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
         async with paused_sessions() as creator, sessions() as deleter:
             creation = asyncio.create_task(
                 _get_or_create_conversation(
-                    creator, conversation_id=conversation_id, current_user=user
+                    creator,
+                    conversation_id=conversation_id,
+                    current_user=user,
+                    creation_authorization=generate_chat_creation_authorization(
+                        user_id, conversation_id
+                    ),
                 )
             )
             await asyncio.wait_for(acquired.wait(), timeout=5)
@@ -126,6 +153,88 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
                 )
             assert late.value.status_code == 404
 
+        expired_id = uuid4()
+        with patch("itsdangerous.timed.time.time", return_value=time.time() - 7200):
+            expired_authorization = generate_chat_creation_authorization(
+                user_id, expired_id
+            )
+        async with sessions() as session:
+            session.add(
+                DeletedChatConversation(
+                    user_id=user_id,
+                    conversation_id=expired_id,
+                    deleted_at=datetime.now(UTC) - timedelta(hours=3),
+                    expires_at=datetime.now(UTC) - timedelta(hours=1),
+                )
+            )
+            await session.commit()
+        with patch("core.scheduler.AsyncSessionLocal", sessions):
+            await run_deleted_chat_cleanup()
+        async with sessions() as session:
+            assert (
+                await session.get(DeletedChatConversation, (user_id, expired_id))
+                is None
+            )
+            with pytest.raises(HTTPException) as expired:
+                await _get_or_create_conversation(
+                    session,
+                    conversation_id=expired_id,
+                    current_user=user,
+                    creation_authorization=expired_authorization,
+                )
+            assert expired.value.status_code == 403
+        async with sessions() as session:
+            wrong_authorization = generate_chat_creation_authorization(
+                other_user_id, expired_id
+            )
+            with pytest.raises(HTTPException) as wrong_account:
+                await _get_or_create_conversation(
+                    session,
+                    conversation_id=expired_id,
+                    current_user=user,
+                    creation_authorization=wrong_authorization,
+                )
+            assert wrong_account.value.status_code == 403
+        async with sessions() as session:
+            with pytest.raises(HTTPException) as deleted_authorization:
+                await authorize_conversation_creation(missing_id, user, session)
+            assert deleted_authorization.value.status_code == 404
+
+        async with sessions() as session:
+            session.add_all(
+                [
+                    DeletedChatConversation(
+                        user_id=other_user_id,
+                        conversation_id=uuid4(),
+                        expires_at=datetime.now(UTC) + timedelta(hours=2),
+                    )
+                    for _ in range(100)
+                ]
+            )
+            expired_marker = DeletedChatConversation(
+                user_id=user_id,
+                conversation_id=uuid4(),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            )
+            session.add(expired_marker)
+            expired_marker_id = expired_marker.conversation_id
+            await session.commit()
+        async with sessions() as session:
+            with pytest.raises(HTTPException) as limited:
+                await delete_conversation(uuid4(), other_user, session)
+            assert limited.value.status_code == 429
+        with patch("core.scheduler.AsyncSessionLocal", sessions):
+            await run_deleted_chat_cleanup()
+        async with sessions() as session:
+            assert (
+                await session.get(DeletedChatConversation, (user_id, expired_marker_id))
+                is None
+            )
+            assert (
+                await session.get(DeletedChatConversation, (user_id, missing_id))
+                is not None
+            )
+
         recipe_id = uuid4()
         recipe_conversation_id = uuid4()
         async with sessions() as session:
@@ -141,6 +250,13 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
             )
             await session.commit()
 
+        async with sessions() as session:
+            with pytest.raises(HTTPException) as recipe_authorization:
+                await authorize_conversation_creation(
+                    recipe_conversation_id, user, session
+                )
+            assert recipe_authorization.value.status_code == 409
+
         async with sessions() as creator, sessions() as deleter:
             recipe = await _lock_owned_recipe(
                 creator, recipe_id=recipe_id, user_id=user_id
@@ -151,13 +267,26 @@ async def test_deletion_serializes_with_creation_and_prevents_recreation() -> No
             )
             await asyncio.sleep(0.1)
             assert not deletion.done()
-            await asyncio.wait_for(
+            recipe_conversation = await asyncio.wait_for(
                 _persist_contextual_conversation(
                     creator, recipe=recipe, user_id=user_id
                 ),
                 timeout=5,
             )
             await asyncio.wait_for(deletion, timeout=5)
+
+        async with sessions() as session:
+            recipe = await session.get(Recipe, recipe_id)
+            assert recipe is not None
+            await session.delete(recipe)
+            await session.commit()
+        async with sessions() as session:
+            assert await session.get(ChatConversation, recipe_conversation.id) is None
+            with pytest.raises(HTTPException) as stale_stream:
+                await _get_or_create_conversation(
+                    session, conversation_id=recipe_conversation.id, current_user=user
+                )
+            assert stale_stream.value.status_code == 403
     finally:
         await engine.dispose()
         async with admin.begin() as connection:

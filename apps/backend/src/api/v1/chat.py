@@ -42,6 +42,11 @@ from core.observability import (
     record_product_telemetry_event,
 )
 from core.ratelimit import check_rate_limit
+from core.security import (
+    CHAT_CREATION_AUTHORIZATION_EXPIRATION,
+    generate_chat_creation_authorization,
+    verify_chat_creation_authorization,
+)
 from crud.user_preferences import UserPreferencesCRUD
 from dependencies.auth import check_resource_access, get_current_user
 from dependencies.db import get_db
@@ -381,6 +386,11 @@ def _extract_model_metadata(agent_result: object | None) -> tuple[str, str | Non
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 logger = logging.getLogger(__name__)
+DELETED_CHAT_RETENTION = timedelta(
+    seconds=CHAT_CREATION_AUTHORIZATION_EXPIRATION
+) + timedelta(hours=1)
+MISSING_CHAT_DELETE_LIMIT = 100
+MISSING_CHAT_DELETE_WINDOW = timedelta(hours=1)
 
 # Initialize tracer for custom spans
 _tracer = get_tracer(__name__)
@@ -842,6 +852,28 @@ async def select_recipe_conversation(
     return _conversation_summary(conversation, recipe)
 
 
+async def _enforce_missing_chat_delete_limit(db: AsyncSession, user_id: UUID) -> None:
+    recent = await db.scalar(
+        select(func.count())
+        .select_from(DeletedChatConversation)
+        .where(
+            DeletedChatConversation.user_id == user_id,
+            DeletedChatConversation.deleted_at
+            >= datetime.now(UTC) - MISSING_CHAT_DELETE_WINDOW,
+        )
+    )
+    if recent is None:
+        raise RuntimeError("Could not count recent conversation deletions")
+    if recent >= MISSING_CHAT_DELETE_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=("Too many missing conversation deletions. Please try again later."),
+            headers={
+                "Retry-After": str(int(MISSING_CHAT_DELETE_WINDOW.total_seconds()))
+            },
+        )
+
+
 @router.delete(
     "/conversations/{conversation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -850,6 +882,7 @@ async def select_recipe_conversation(
         "Delete a conversation and all its messages. "
         "Requires the conversation to belong to the authenticated user."
     ),
+    dependencies=[Depends(check_rate_limit)],
 )
 async def delete_conversation(
     conversation_id: UUID,
@@ -868,10 +901,13 @@ async def delete_conversation(
 
     deleted = await db.get(DeletedChatConversation, (current_user.id, conversation_id))
     if deleted is None:
+        if conversation is None:
+            await _enforce_missing_chat_delete_limit(db, current_user.id)
         db.add(
             DeletedChatConversation(
                 user_id=current_user.id,
                 conversation_id=conversation_id,
+                expires_at=datetime.now(UTC) + DELETED_CHAT_RETENTION,
             )
         )
     if conversation is None:
@@ -1260,12 +1296,56 @@ async def _lock_chat_owner(db: AsyncSession, user_id: UUID) -> None:
     )
 
 
+@router.post(
+    "/conversations/{conversation_id}/creation-authorization",
+    dependencies=[Depends(check_rate_limit)],
+    description=(
+        "Obtain a short-lived authorization before streaming the first message "
+        "of a client-created conversation."
+    ),
+)
+async def authorize_conversation_creation(
+    conversation_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str]:
+    """Authorize a short-lived creation request before the stream is dispatched."""
+    await _lock_chat_owner(db, current_user.id)
+    if await db.get(DeletedChatConversation, (current_user.id, conversation_id)):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
+    existing = await db.execute(
+        select(ChatConversation).where(ChatConversation.id == conversation_id)
+    )
+    conversation = existing.scalars().one_or_none()
+    if conversation is not None:
+        conversation = check_resource_access(
+            conversation,
+            current_user,
+            allow_admin_override=False,
+            not_found_message="Conversation not found",
+        )
+        if conversation.recipe_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Recipe conversations cannot be created through this endpoint.",
+            )
+    authorization = generate_chat_creation_authorization(
+        current_user.id, conversation_id
+    )
+    await db.commit()
+    return {"creation_authorization": authorization}
+
+
 async def _get_or_create_conversation(
     db: AsyncSession,
     *,
     conversation_id: UUID,
     current_user: User,
     title: str | None = None,
+    creation_authorization: str | None = None,
 ) -> ChatConversation:
     await _lock_chat_owner(db, current_user.id)
     if await db.get(DeletedChatConversation, (current_user.id, conversation_id)):
@@ -1285,6 +1365,13 @@ async def _get_or_create_conversation(
             not_found_message="Conversation not found",
         )
 
+    if not creation_authorization or not verify_chat_creation_authorization(
+        creation_authorization, current_user.id, conversation_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Conversation creation authorization is invalid or expired.",
+        )
     conversation = ChatConversation(
         id=conversation_id,
         user_id=current_user.id,
@@ -1812,6 +1899,10 @@ async def cancel_chat_action(
     "/conversations/{conversation_id}/messages/stream",
     response_class=StreamingResponse,
     dependencies=[Depends(check_rate_limit)],
+    description=(
+        "Stream a reply. New conversations require a creation authorization; "
+        "existing conversations do not."
+    ),
 )
 async def stream_chat_message(  # noqa: C901
     conversation_id: UUID,
@@ -1829,6 +1920,7 @@ async def stream_chat_message(  # noqa: C901
         conversation_id=conversation_id,
         current_user=current_user,
         title=payload.title,
+        creation_authorization=payload.creation_authorization,
     )
 
     recipe_context = None
