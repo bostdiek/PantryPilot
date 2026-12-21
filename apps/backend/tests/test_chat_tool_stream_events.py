@@ -22,7 +22,6 @@ from models.chat_tool_calls import ChatToolCall
 from schemas.chat_content import AssistantMessage, MealProposalBlock, TextBlock
 from services.chat_agent import ChatAgentDeps
 from services.chat_agent.tool_recovery import failure_result
-from services.chat_agent.tools.meal_proposals import RECIPE_UNAVAILABLE_RESULT
 
 
 class _FakeSpan:
@@ -356,7 +355,11 @@ async def test_unavailable_proposal_is_reported_as_a_failed_tool() -> None:
     event = FunctionToolResultEvent(
         ToolReturnPart(
             tool_name="propose_meal_for_day",
-            content=RECIPE_UNAVAILABLE_RESULT.copy(),
+            content=failure_result(
+                "recipe_unavailable",
+                retryable=False,
+                tool_name="propose_meal_for_day",
+            ),
             tool_call_id="proposal-1",
         )
     )

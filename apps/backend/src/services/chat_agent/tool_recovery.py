@@ -34,6 +34,7 @@ FAILURE_CODES = {
     "transient_network_error",
     "transient_service_error",
     "tool_unavailable",
+    "recipe_unavailable",
 }
 TOOL_LABELS = {
     "get_meal_plan_history": "Meal plan history",
@@ -42,6 +43,7 @@ TOOL_LABELS = {
     "get_daily_weather": "Weather lookup",
     "web_search": "Web search",
     "fetch_url_as_markdown": "Web page lookup",
+    "propose_meal_for_day": "Recipe validation",
 }
 
 
@@ -67,11 +69,18 @@ def failure_result(
 ) -> FailureResult:
     """Expose only a stable code and actionable, sanitized guidance."""
     label = TOOL_LABELS.get(tool_name, "This lookup") if tool_name else "This lookup"
-    message = (
-        f"{label} temporarily failed. Use available results or ask the user to retry."
-        if retryable
-        else f"{label} is unavailable for this turn. Do not call it again."
-    )
+    if code == "recipe_unavailable":
+        message = (
+            "That recipe is unavailable. Search the user's recipes again "
+            "and propose an available alternative."
+        )
+    elif retryable:
+        message = (
+            f"{label} temporarily failed. Use available results or ask the user "
+            "to retry."
+        )
+    else:
+        message = f"{label} is unavailable for this turn. Do not call it again."
     return {
         "status": "error",
         "error_code": code,
@@ -194,6 +203,16 @@ def resilient_read_tool[**P, T](
                 total_backoff += backoff
                 await asyncio.sleep(backoff)
             else:
+                if is_failure_result(result):
+                    _record_attempt(
+                        tool_name=name,
+                        attempt=attempt,
+                        classification=result["error_code"],
+                        backoff_seconds=0,
+                        latency_ms=int((time.monotonic() - started) * 1000),
+                        outcome="terminal",
+                    )
+                    return result
                 if attempt > 1:
                     ctx.deps.recovered_tools.add(name)
                 _record_attempt(

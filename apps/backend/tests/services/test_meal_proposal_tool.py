@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -10,8 +11,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic_ai import models
+from sqlalchemy.exc import OperationalError
 
 from services.chat_agent.tools.meal_proposals import tool_propose_meal_for_day
+from services.chat_agent.tool_recovery import is_failure_result, resilient_read_tool
 
 
 # Block any real model requests in tests
@@ -40,6 +43,10 @@ class MockChatAgentDeps:
         self.user = user or MockUser()
         self.user_preferences = user_preferences
         self.memory_content = memory_content
+        self.failed_tools: set[str] = set()
+        self.recovered_tools: set[str] = set()
+        self.model_calls_after_failure: dict[str, int] = {}
+        self.retry_budget_lock = asyncio.Lock()
 
     @asynccontextmanager
     async def use_db(self):
@@ -186,6 +193,37 @@ class TestProposeMealForDayTool:
         assert proposal["notes"] == "Weekly date night at Italian restaurant"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("proposal_fields", "expected_field"),
+        [
+            ({"new_recipe_title": "Soup"}, "new_recipe"),
+            ({"is_leftover": True}, "is_leftover"),
+            ({"is_eating_out": True}, "is_eating_out"),
+        ],
+    )
+    async def test_blank_existing_recipe_fields_do_not_block_other_proposals(
+        self, proposal_fields: dict[str, Any], expected_field: str
+    ) -> None:
+        result = await tool_propose_meal_for_day(
+            ctx=MockRunContext(),
+            date="2026-01-27",
+            day_label="Monday",
+            existing_recipe_id="",
+            existing_recipe_title=" ",
+            existing_recipe_image_url="",
+            existing_recipe_detail_path=" ",
+            **proposal_fields,
+        )
+
+        assert result["status"] == "ok"
+        proposal = result["meal_proposal"]
+        assert proposal["existing_recipe"] is None
+        if expected_field == "new_recipe":
+            assert proposal[expected_field]["title"] == "Soup"
+        else:
+            assert proposal[expected_field] is True
+
+    @pytest.mark.asyncio
     async def test_propose_with_notes(self) -> None:
         """Test proposing a meal with contextual notes."""
         # Arrange
@@ -287,6 +325,8 @@ class TestProposeMealForDayTool:
 
         assert result["status"] == "error"
         assert result["error_code"] == "recipe_unavailable"
+        assert result["retryable"] is False
+        assert "propose an available alternative" in result["message"]
         assert "meal_proposal" not in result
 
     @pytest.mark.asyncio
@@ -325,3 +365,29 @@ class TestProposeMealForDayTool:
         )
         assert result["meal_proposal"]["existing_recipe"]["id"] == recipe_id
         assert result["meal_proposal"]["existing_recipe"]["title"] == "Actual recipe"
+
+    @pytest.mark.asyncio
+    async def test_transient_database_error_uses_recoverable_tool_result(self) -> None:
+        ctx = MockRunContext()
+        ctx.deps.db.scalar.side_effect = OperationalError(
+            "SELECT recipe",
+            {},
+            RuntimeError("connection lost"),
+            connection_invalidated=True,
+        )
+        tool = resilient_read_tool(
+            "propose_meal_for_day", tool_propose_meal_for_day
+        )
+
+        result = await tool(
+            ctx=ctx,
+            date="2026-01-27",
+            day_label="Monday",
+            existing_recipe_id=str(uuid.uuid4()),
+            existing_recipe_title="Unavailable",
+        )
+
+        assert is_failure_result(result)
+        assert result["error_code"] == "transient_database_error"
+        assert result["retryable"] is True
+        assert ctx.deps.db.scalar.await_count == 3

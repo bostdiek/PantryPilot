@@ -13,19 +13,10 @@ from sqlalchemy import select
 from dependencies.auth import check_resource_access
 from models.recipes_names import Recipe
 from services.chat_agent.deps import ChatAgentDeps
+from services.chat_agent.tool_recovery import failure_result
 
 
 logger = logging.getLogger(__name__)
-
-RECIPE_UNAVAILABLE_RESULT = {
-    "status": "error",
-    "error_code": "recipe_unavailable",
-    "message": (
-        "That recipe is unavailable. Search the user's recipes again "
-        "and propose an available alternative."
-    ),
-}
-
 
 async def tool_propose_meal_for_day(
     ctx: RunContext[ChatAgentDeps],
@@ -77,15 +68,16 @@ async def tool_propose_meal_for_day(
         is automatically rendered to the user.
     """
     recipe = None
-    if any(
-        value is not None
+    has_existing_recipe_data = any(
+        value and value.strip()
         for value in (
             existing_recipe_id,
             existing_recipe_title,
             existing_recipe_image_url,
             existing_recipe_detail_path,
         )
-    ):
+    )
+    if has_existing_recipe_data:
         try:
             recipe_id = UUID(existing_recipe_id or "")
             async with ctx.deps.use_db() as db:
@@ -93,7 +85,11 @@ async def tool_propose_meal_for_day(
             recipe = check_resource_access(recipe, ctx.deps.user)
         except (ValueError, HTTPException):
             logger.info("meal_proposal_validation_rejected reason=recipe_unavailable")
-            return RECIPE_UNAVAILABLE_RESULT.copy()
+            return failure_result(
+                "recipe_unavailable",
+                retryable=False,
+                tool_name="propose_meal_for_day",
+            )
 
     # Build proposal block based on recipe type
     proposal_block: dict[str, Any] = {
@@ -128,7 +124,6 @@ async def tool_propose_meal_for_day(
         }
 
     # Log proposal for debugging
-    recipe_type = "existing" if recipe is not None else "other"
     recipe_name = (
         recipe.name if recipe is not None else new_recipe_title or "leftover/eating out"
     )

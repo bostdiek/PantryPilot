@@ -74,7 +74,6 @@ from services.chat_agent import (
     normalize_agent_output,
 )
 from services.chat_agent.tool_recovery import failure_result, is_failure_result
-from services.chat_agent.tools.meal_proposals import RECIPE_UNAVAILABLE_RESULT
 from services.chat_agent.training_capture import capture_training_sample
 from services.memory_update import MemoryUpdateService
 
@@ -1425,12 +1424,6 @@ def _truncate_large_fields_for_sse(
     return sse_safe_result
 
 
-def _is_failed_tool_result(tool_name: str, result: object) -> bool:
-    return is_failure_result(result) or (
-        tool_name == "propose_meal_for_day" and result == RECIPE_UNAVAILABLE_RESULT
-    )
-
-
 def _discard_unvalidated_recipe_proposals(
     message: AssistantMessage, tool_blocks: list[dict[str, Any]]
 ) -> None:
@@ -1603,7 +1596,7 @@ async def _handle_agent_stream_event(  # noqa: C901
 
         failure = (
             persisted_result
-            if _is_failed_tool_result(tool_name, persisted_result)
+            if is_failure_result(persisted_result)
             else None
         )
         failed = failure is not None
@@ -1988,11 +1981,7 @@ async def stream_chat_message(  # noqa: C901
                         for sse_line in sse_events:
                             yield sse_line
                         if isinstance(agent_event, FunctionToolResultEvent):
-                            tool_start = tool_calls_by_id.get(agent_event.tool_call_id)
-                            tool_name = tool_start.tool_name if tool_start else "unknown"
-                            if _is_failed_tool_result(
-                                tool_name, agent_event.part.content
-                            ):
+                            if is_failure_result(agent_event.part.content):
                                 failed_tool_results += 1
                             else:
                                 successful_tool_results += 1
