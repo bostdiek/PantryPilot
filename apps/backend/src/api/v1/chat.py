@@ -1365,7 +1365,15 @@ async def _get_or_create_conversation(
             not_found_message="Conversation not found",
         )
 
-    if not creation_authorization or not verify_chat_creation_authorization(
+    if not creation_authorization:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Unable to start this conversation. If you're using an older app "
+                "version, reload the page and try again."
+            ),
+        )
+    if not verify_chat_creation_authorization(
         creation_authorization, current_user.id, conversation_id
     ):
         raise HTTPException(

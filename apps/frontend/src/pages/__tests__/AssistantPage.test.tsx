@@ -170,6 +170,62 @@ describe('AssistantPage', () => {
     renderAssistant();
     expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
   });
+
+  test('announces a new failure politely, but not when revisiting it', () => {
+    const now = new Date().toISOString();
+    const reply = {
+      id: 'reply',
+      conversationId: 'c1',
+      role: 'assistant' as const,
+      createdAt: now,
+    };
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'One', createdAt: now, lastMessageAt: now },
+        { id: 'c2', title: 'Two', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      messagesByConversationId: { c1: [], c2: [] },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    const { unmount } = renderAssistant();
+
+    act(() => {
+      useChatStore.setState({
+        isStreaming: true,
+        streamingConversationId: 'c1',
+        messagesByConversationId: {
+          c1: [{ ...reply, isStreaming: true }],
+          c2: [],
+        },
+      });
+      useChatStore.setState({
+        isStreaming: false,
+        streamingConversationId: null,
+        messagesByConversationId: {
+          c1: [{ ...reply, streamError: 'The reply failed.' }],
+          c2: [],
+        },
+      });
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Nibble: The reply failed.'
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    act(() => useChatStore.setState({ activeConversationId: 'c2' }));
+    act(() => useChatStore.setState({ activeConversationId: 'c1' }));
+    expect(screen.getByText('The reply failed.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+    unmount();
+    renderAssistant();
+    expect(screen.getByText('The reply failed.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   test('clears the pending announcement after switching or cancelling an empty reply', () => {
     const now = new Date().toISOString();
     useChatStore.setState({
@@ -390,7 +446,7 @@ describe('AssistantPage', () => {
       loadConversations: vi.fn().mockResolvedValue(undefined),
     });
     renderAssistant();
-    expect(screen.getByRole('alert')).toHaveTextContent('Connection failed');
+    expect(screen.getByText('Connection failed')).toBeInTheDocument();
     expect(screen.queryByText('Nibble is typing...')).not.toBeInTheDocument();
   });
 

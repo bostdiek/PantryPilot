@@ -59,6 +59,11 @@ export default function AssistantPage() {
 
   const [announcement, setAnnouncement] = useState('');
   const lastAnnouncedMessageId = useRef<string | null>(null);
+  const announcedFailure = useRef<{
+    conversationId: string;
+    messageId: string;
+  } | null>(null);
+  const lastDisplayedConversationId = useRef<string | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
 
@@ -275,7 +280,31 @@ export default function AssistantPage() {
   ]);
 
   useEffect(() => {
+    if (!displayedConversationId) return;
+    return useChatStore.subscribe((state, previousState) => {
+      if (
+        previousState.streamingConversationId !== displayedConversationId ||
+        state.streamingConversationId === displayedConversationId
+      ) {
+        return;
+      }
+      const last =
+        state.messagesByConversationId[displayedConversationId]?.at(-1);
+      if (!last?.streamError) return;
+      announcedFailure.current = {
+        conversationId: displayedConversationId,
+        messageId: last.id,
+      };
+      setAnnouncement(`Nibble: ${last.streamError}`);
+    });
+  }, [displayedConversationId]);
+
+  useEffect(() => {
     if (!hasHydrated) return;
+    if (lastDisplayedConversationId.current !== displayedConversationId) {
+      lastDisplayedConversationId.current = displayedConversationId;
+      announcedFailure.current = null;
+    }
     if (
       displayedConversationId &&
       streamingConversationId === displayedConversationId
@@ -286,6 +315,16 @@ export default function AssistantPage() {
     }
     if (!lastMessage || lastMessage.isStreaming) {
       setAnnouncement('');
+      return;
+    }
+
+    if (lastMessage.streamError) {
+      if (
+        announcedFailure.current?.conversationId !== displayedConversationId ||
+        announcedFailure.current.messageId !== lastMessage.id
+      ) {
+        setAnnouncement('');
+      }
       return;
     }
 

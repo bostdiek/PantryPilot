@@ -162,9 +162,7 @@ export function ChatMessage({
         >
           {renderContent()}
           {message.streamError && (
-            <p role="alert" className="mt-2 text-sm text-red-700">
-              {message.streamError}
-            </p>
+            <p className="mt-2 text-sm text-red-700">{message.streamError}</p>
           )}
           <div
             className={

@@ -265,6 +265,19 @@ def mock_chat_agent() -> Generator[object, None, None]:
 
 
 @pytest.mark.asyncio
+async def test_legacy_stream_request_receives_reload_guidance(
+    async_client: AsyncClient,
+) -> None:
+    response = await async_client.post(
+        f"/api/v1/chat/conversations/{uuid4()}/messages/stream",
+        json={"content": "Hello Nibble"},
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert "reload the page" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_stream_chat_message_success(
     async_client: AsyncClient,
     mock_chat_agent: object,
@@ -629,6 +642,53 @@ async def test_get_or_create_conversation_hides_cross_user_collision() -> None:
     assert exc_info.value.detail == "Conversation not found"
     assert db.added == []
     assert db.commit_count == 0
+
+
+@pytest.mark.asyncio
+async def test_new_conversation_without_authorization_requests_reload() -> None:
+    from api.v1.chat import _get_or_create_conversation
+
+    current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
+    with pytest.raises(HTTPException) as exc_info:
+        await _get_or_create_conversation(
+            cast(AsyncSession, _LookupDb(None)),
+            conversation_id=uuid4(),
+            current_user=current_user,
+        )
+    assert exc_info.value.status_code == status.HTTP_403_FORBIDDEN
+    assert "reload the page" in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_invalid_creation_authorization_does_not_request_reload() -> None:
+    from api.v1.chat import _get_or_create_conversation
+
+    current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
+    with pytest.raises(HTTPException) as exc_info:
+        await _get_or_create_conversation(
+            cast(AsyncSession, _LookupDb(None)),
+            conversation_id=uuid4(),
+            current_user=current_user,
+            creation_authorization="invalid",
+        )
+    assert exc_info.value.status_code == status.HTTP_403_FORBIDDEN
+    assert exc_info.value.detail == (
+        "Conversation creation authorization is invalid or expired."
+    )
+
+
+@pytest.mark.asyncio
+async def test_existing_conversation_does_not_require_creation_authorization() -> None:
+    from api.v1.chat import _get_or_create_conversation
+
+    current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
+    existing = SimpleNamespace(id=uuid4(), user_id=current_user.id)
+    conversation = await _get_or_create_conversation(
+        cast(AsyncSession, _LookupDb(existing)),
+        conversation_id=existing.id,
+        current_user=current_user,
+    )
+    assert conversation is existing
 
 
 @pytest.mark.asyncio
