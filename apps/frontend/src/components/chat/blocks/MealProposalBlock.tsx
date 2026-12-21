@@ -160,7 +160,9 @@ export function MealProposalBlock({ block }: MealProposalBlockProps) {
         );
     } catch (error) {
       if (error instanceof ApiErrorImpl && error.status === 404) {
-        console.warn('meal_proposal_acceptance_failed reason=recipe_unavailable');
+        console.warn(
+          'meal_proposal_acceptance_failed reason=recipe_unavailable'
+        );
         setState('recipe_unavailable');
       } else {
         console.warn('meal_proposal_acceptance_failed reason=request_failed');

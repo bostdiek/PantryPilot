@@ -1594,11 +1594,7 @@ async def _handle_agent_stream_event(  # noqa: C901
             )
             persisted_result = {"content": str(result_content)}
 
-        failure = (
-            persisted_result
-            if is_failure_result(persisted_result)
-            else None
-        )
+        failure = persisted_result if is_failure_result(persisted_result) else None
         failed = failure is not None
         error_code = str(failure["error_code"]) if failure else None
         _record_tool_lifecycle_event_on_current_span(

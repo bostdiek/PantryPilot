@@ -18,6 +18,7 @@ from services.chat_agent.tool_recovery import failure_result
 
 logger = logging.getLogger(__name__)
 
+
 async def tool_propose_meal_for_day(
     ctx: RunContext[ChatAgentDeps],
     date: str,
@@ -126,6 +127,9 @@ async def tool_propose_meal_for_day(
     # Log proposal for debugging
     recipe_name = (
         recipe.name if recipe is not None else new_recipe_title or "leftover/eating out"
+    )
+    recipe_type = (
+        "existing" if recipe is not None else "new" if new_recipe_title else "special"
     )
     logger.info("meal_proposal_created type=%s", recipe_type)
 

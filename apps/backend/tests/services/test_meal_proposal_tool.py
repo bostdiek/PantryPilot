@@ -375,9 +375,7 @@ class TestProposeMealForDayTool:
             RuntimeError("connection lost"),
             connection_invalidated=True,
         )
-        tool = resilient_read_tool(
-            "propose_meal_for_day", tool_propose_meal_for_day
-        )
+        tool = resilient_read_tool("propose_meal_for_day", tool_propose_meal_for_day)
 
         result = await tool(
             ctx=ctx,

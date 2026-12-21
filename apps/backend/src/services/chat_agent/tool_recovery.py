@@ -122,7 +122,7 @@ async def _allow_model_call(name: str, deps: ChatAgentDeps) -> bool:
         return True
 
 
-def resilient_read_tool[**P, T](
+def resilient_read_tool[**P, T](  # noqa: C901
     name: str,
     function: Callable[Concatenate[RunContext[ChatAgentDeps], P], Awaitable[T]],
 ) -> Callable[Concatenate[RunContext[ChatAgentDeps], P], Awaitable[T | FailureResult]]:
@@ -207,7 +207,7 @@ def resilient_read_tool[**P, T](
                     _record_attempt(
                         tool_name=name,
                         attempt=attempt,
-                        classification=result["error_code"],
+                        classification=str(result["error_code"]),
                         backoff_seconds=0,
                         latency_ms=int((time.monotonic() - started) * 1000),
                         outcome="terminal",

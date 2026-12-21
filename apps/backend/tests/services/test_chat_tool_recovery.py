@@ -433,9 +433,14 @@ def test_given_agent_registration_when_inspected_then_mutations_are_not_wrapped(
     tools = agent._function_toolset.tools
 
     # Assert
-    for name in ("suggest_recipe", "propose_meal_for_day", "update_user_memory"):
+    for name in ("suggest_recipe", "update_user_memory"):
         assert getattr(tools[name].function, "__wrapped__", None) is None
-    for name in ("search_recipes", "web_search", "get_daily_weather"):
+    for name in (
+        "search_recipes",
+        "web_search",
+        "get_daily_weather",
+        "propose_meal_for_day",
+    ):
         assert getattr(tools[name].function, "__wrapped__", None) is not None
     get_chat_agent.cache_clear()
 
