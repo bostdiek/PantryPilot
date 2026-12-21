@@ -223,11 +223,12 @@ function GroceryListPage() {
   };
 
   useEffect(() => {
-    if (currentCopyResult?.status === 'failed') {
+    // The fallback remounts after a reload, so reselect once loading ends.
+    if (!loading && currentCopyResult?.status === 'failed') {
       manualCopyRef.current?.focus();
       manualCopyRef.current?.select();
     }
-  }, [currentCopyResult]);
+  }, [currentCopyResult, loading]);
 
   const formatDate = (dateString: string): string => {
     return new Date(dateString).toLocaleDateString('en-US', {

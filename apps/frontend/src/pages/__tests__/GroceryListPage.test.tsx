@@ -282,6 +282,66 @@ describe('GroceryListPage', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('reselects the manual copy text after a failed list refresh', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(new Error('Denied')),
+      },
+    });
+
+    vi.mocked(groceryListsApi.generateGroceryList).mockResolvedValueOnce({
+      start_date: '2024-01-01',
+      end_date: '2024-01-07',
+      ingredients: [
+        {
+          id: '1',
+          name: 'Tomatoes',
+          quantity_value: 2,
+          quantity_unit: 'cups',
+          recipes: ['Pasta'],
+        },
+      ],
+      total_meals: 1,
+    });
+
+    render(<GroceryListPage />, { wrapper: Wrapper });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy list' }));
+    await screen.findByRole('textbox', {
+      name: 'Grocery list text to copy manually',
+    });
+
+    let rejectRefresh: ((error: Error) => void) | undefined;
+    vi.mocked(groceryListsApi.generateGroceryList).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectRefresh = reject;
+        })
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Update Grocery List' })
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('textbox', {
+          name: 'Grocery list text to copy manually',
+        })
+      ).not.toBeInTheDocument();
+    });
+
+    await act(async () => {
+      rejectRefresh?.(new Error('Refresh failed'));
+    });
+
+    const manualCopyField = screen.getByRole('textbox', {
+      name: 'Grocery list text to copy manually',
+    }) as HTMLTextAreaElement;
+    expect(manualCopyField).toHaveFocus();
+    expect(manualCopyField.selectionStart).toBe(0);
+    expect(manualCopyField.selectionEnd).toBe(manualCopyField.value.length);
+  });
+
   it('clears copy feedback when a different grocery list loads', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
