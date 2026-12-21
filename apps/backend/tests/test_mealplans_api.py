@@ -443,6 +443,25 @@ async def test_create_meal_rejects_unauthorized_recipe(
 
 
 @pytest.mark.asyncio
+async def test_deleted_recipe_cannot_be_accepted(mealplans_env: _MealplansEnv) -> None:
+    recipe_id = uuid.uuid4()
+    await mealplans_env.seed_recipe(recipe_id, mealplans_env.user_id)
+    async with mealplans_env._engine.begin() as conn:
+        await conn.exec_driver_sql(
+            "DELETE FROM recipe_names WHERE id = ?", (recipe_id.hex,)
+        )
+
+    response = await mealplans_env.client.post(
+        "/api/v1/meals/",
+        json={"planned_for_date": "2025-01-14", "recipe_id": str(recipe_id)},
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Recipe not found"
+    week = await mealplans_env.client.get("/api/v1/mealplans/weekly?start=2025-01-12")
+    assert all(not day["entries"] for day in week.json()["data"]["days"])
+
+
+@pytest.mark.asyncio
 async def test_weekly_replace_validates_recipes_before_delete(
     mealplans_env: _MealplansEnv,
 ) -> None:

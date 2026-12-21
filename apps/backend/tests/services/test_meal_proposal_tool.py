@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -21,6 +23,7 @@ class MockUser:
 
     def __init__(self, user_id: uuid.UUID | None = None) -> None:
         self.id = user_id or uuid.uuid4()
+        self.is_admin = False
 
 
 class MockChatAgentDeps:
@@ -37,6 +40,15 @@ class MockChatAgentDeps:
         self.user = user or MockUser()
         self.user_preferences = user_preferences
         self.memory_content = memory_content
+
+    @asynccontextmanager
+    async def use_db(self):
+        yield self.db
+
+    def set_recipe(self, recipe_id: str, name: str) -> None:
+        self.db.scalar.return_value = SimpleNamespace(
+            id=uuid.UUID(recipe_id), user_id=self.user.id, name=name
+        )
 
 
 class MockRunContext:
@@ -55,6 +67,7 @@ class TestProposeMealForDayTool:
         # Arrange
         ctx = MockRunContext()
         recipe_id = str(uuid.uuid4())
+        ctx.deps.set_recipe(recipe_id, "Mom's Lasagna")
 
         # Act
         result = await tool_propose_meal_for_day(
@@ -178,6 +191,7 @@ class TestProposeMealForDayTool:
         # Arrange
         ctx = MockRunContext()
         recipe_id = str(uuid.uuid4())
+        ctx.deps.set_recipe(recipe_id, "Quick Stir Fry")
 
         # Act
         result = await tool_propose_meal_for_day(
@@ -235,6 +249,7 @@ class TestProposeMealForDayTool:
         # Arrange
         ctx = MockRunContext()
         recipe_id = str(uuid.uuid4())
+        ctx.deps.set_recipe(recipe_id, "Simple Pasta")
 
         # Act
         result = await tool_propose_meal_for_day(
@@ -252,3 +267,55 @@ class TestProposeMealForDayTool:
         assert proposal["existing_recipe"]["title"] == "Simple Pasta"
         assert proposal["existing_recipe"]["image_url"] is None
         assert proposal["existing_recipe"]["detail_path"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("recipe_id", [None, "", "not-a-uuid", str(uuid.uuid4())])
+    async def test_invalid_or_missing_recipe_rejected(
+        self, recipe_id: str | None
+    ) -> None:
+        ctx = MockRunContext()
+        ctx.deps.db.scalar.return_value = None
+
+        result = await tool_propose_meal_for_day(
+            ctx=ctx,
+            date="2026-02-02",
+            day_label="Sunday",
+            existing_recipe_id=recipe_id,
+            existing_recipe_title="Unavailable",
+            is_leftover=True,
+        )
+
+        assert result["status"] == "error"
+        assert result["error_code"] == "recipe_unavailable"
+        assert "meal_proposal" not in result
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("owner", ["other", "none"])
+    async def test_inaccessible_recipe_rejected(self, owner: str) -> None:
+        ctx = MockRunContext()
+        recipe_id = str(uuid.uuid4())
+        ctx.deps.set_recipe(recipe_id, "Private")
+        ctx.deps.db.scalar.return_value.user_id = (
+            uuid.uuid4() if owner == "other" else None
+        )
+        result = await tool_propose_meal_for_day(
+            ctx=ctx, date="2026-02-02", day_label="Sunday",
+            existing_recipe_id=recipe_id, existing_recipe_title="Private",
+        )
+        assert result["status"] == "error"
+        assert result["error_code"] == "recipe_unavailable"
+        assert "meal_proposal" not in result
+
+    @pytest.mark.asyncio
+    async def test_canonical_recipe_and_admin_override(self) -> None:
+        ctx = MockRunContext()
+        recipe_id = str(uuid.uuid4())
+        ctx.deps.set_recipe(recipe_id, "Actual recipe")
+        ctx.deps.db.scalar.return_value.user_id = uuid.uuid4()
+        ctx.deps.user.is_admin = True
+        result = await tool_propose_meal_for_day(
+            ctx=ctx, date="2026-02-02", day_label="Sunday",
+            existing_recipe_id=recipe_id.upper(), existing_recipe_title="Wrong title",
+        )
+        assert result["meal_proposal"]["existing_recipe"]["id"] == recipe_id
+        assert result["meal_proposal"]["existing_recipe"]["title"] == "Actual recipe"
