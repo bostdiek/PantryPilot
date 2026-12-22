@@ -352,16 +352,32 @@ def test_owner_reviewed_policy_cases(
 
 
 def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
-    """Match each quote to the earliest occurrence the item hasn't used yet."""
+    """Match each quote to the earliest occurrence of that text the item hasn't
+    used yet. Different quote texts may start at the same offset."""
+    used: set[tuple[str, int]] = set()
     starts: list[int] = []
     for quote in quotes:
         start = text.find(quote)
-        while start in starts:
+        while (quote, start) in used:
             start = text.find(quote, start + 1)
         if start < 0:
             return None
+        used.add((quote, start))
         starts.append(start)
     return starts
+
+
+RULE_LABELS = (
+    "reference",
+    "step_list",
+    "evidence",
+    "arithmetic",
+    "over_allocation",
+    "remainder_cycle",
+    "remainder_dependencies",
+    "state",
+    "portion",
+)
 
 
 def _remainder_error(item: dict[str, Any], recorded: list[tuple[str, str]]) -> bool:
@@ -373,40 +389,119 @@ def _remainder_error(item: dict[str, Any], recorded: list[tuple[str, str]]) -> b
     return bool(prov["after_portions"] != list(dict.fromkeys(earlier)))
 
 
-def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
-    """Reference checks for the evidence, remainder, portion, and state rules.
-    They check structure only; reading the step text is the model's job."""
-    texts = [s["text"] for s in case.snapshot["steps"]]
-    errors: dict[str, list[str]] = {
-        "evidence": [],
-        "remainder_dependencies": [],
-        "state": [],
-        "portion": [],
+def _derived_quantity(
+    item: dict[str, Any], listed: Fraction, declared: dict[str, dict[str, Any]]
+) -> Fraction | None:
+    """The amount the provenance implies, or None when it can't be derived."""
+    prov = item["provenance"]
+    if prov["basis"] == "total":
+        return listed
+    if prov["basis"] in ("fraction", "equal_split") and prov["fraction"]:
+        return listed * Fraction(prov["fraction"])
+    if prov["basis"] == "remainder" and all(
+        p in declared for p in prov["after_portions"]
+    ):
+        used = (Fraction(declared[p]["quantity"]) for p in prov["after_portions"])
+        return listed - sum(used, Fraction(0))
+    return None
+
+
+def _arithmetic_error(
+    item: dict[str, Any],
+    ingredient: dict[str, Any],
+    declared: dict[str, dict[str, Any]],
+) -> bool:
+    if item["unit"] != ingredient["unit"]:
+        return True
+    if ingredient["quantity"] is None:
+        return False
+    expected = _derived_quantity(item, Fraction(ingredient["quantity"]), declared)
+    return expected is not None and expected != Fraction(item["quantity"])
+
+
+def _has_remainder_cycle(declared: dict[str, dict[str, Any]]) -> bool:
+    def reaches(start: str, node: str, seen: set[str]) -> bool:
+        for dep in (
+            declared.get(node, {}).get("provenance", {}).get("after_portions", [])
+        ):
+            if dep == start or (dep not in seen and reaches(start, dep, seen | {dep})):
+                return True
+        return False
+
+    return any(reaches(pid, pid, {pid}) for pid in declared)
+
+
+def _check_item(
+    item: dict[str, Any],
+    text: str,
+    case: "Case",
+    declared: dict[str, dict[str, Any]],
+    recorded: list[tuple[str, str]],
+    errors: dict[str, list[str]],
+) -> None:
+    ref, pid = item["ingredient_ref"], item["portion_id"]
+    ingredients = {i["ref"]: i for i in case.snapshot["ingredients"]}
+    if _occurrences(text, [e["quote"] for e in item["evidence"]]) is None:
+        errors["evidence"].append(pid)
+    definition = {
+        k: item[k] for k in ("ingredient_ref", "quantity", "unit", "provenance")
     }
+    if pid in declared:
+        if declared[pid] != definition:
+            errors["portion"].append(pid)
+        return
+    if _remainder_error(item, recorded):
+        errors["remainder_dependencies"].append(pid)
+    if _arithmetic_error(item, ingredients[ref], declared):
+        errors["arithmetic"].append(pid)
+    declared[pid] = definition
+    recorded.append((ref, pid))
+    listed = ingredients[ref]["quantity"]
+    allocated = sum(
+        (Fraction(declared[p]["quantity"]) for r, p in recorded if r == ref),
+        Fraction(0),
+    )
+    if listed is not None and allocated > Fraction(listed):
+        errors["over_allocation"].append(pid)
+
+
+def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
+    """Reference checks for every labelled violation except the schema. They
+    check structure only; reading the step text is the model's job."""
+    errors: dict[str, list[str]] = {k: [] for k in RULE_LABELS}
+    texts = {s["ref"]: s["text"] for s in case.snapshot["steps"]}
+    if [s["step_ref"] for s in output["steps"]] != list(texts):
+        errors["step_list"].append("steps")
+        return errors
+    refs = {i["ref"] for i in case.snapshot["ingredients"]}
+    unknown = [
+        i["ingredient_ref"]
+        for s in output["steps"]
+        for i in s["items"]
+        if i["ingredient_ref"] not in refs
+    ]
+    if unknown:
+        errors["reference"].extend(unknown)
+        return errors
     recorded: list[tuple[str, str]] = []
     declared: dict[str, dict[str, Any]] = {}
-    for n, step in enumerate(output["steps"]):
+    for step in output["steps"]:
         if step["state"] == "none" and step["items"]:
             errors["state"].append(step["step_ref"])
         pids = [i["portion_id"] for i in step["items"]]
         if len(pids) != len(set(pids)):
             errors["portion"].append(step["step_ref"])
         for item in step["items"]:
-            ref, pid = item["ingredient_ref"], item["portion_id"]
-            if _occurrences(texts[n], [e["quote"] for e in item["evidence"]]) is None:
-                errors["evidence"].append(pid)
-            definition = {
-                k: item[k] for k in ("ingredient_ref", "quantity", "unit", "provenance")
-            }
-            if pid in declared:
-                if declared[pid] != definition:
-                    errors["portion"].append(pid)
-                continue
-            if _remainder_error(item, recorded):
-                errors["remainder_dependencies"].append(pid)
-            declared[pid] = definition
-            recorded.append((ref, pid))
+            _check_item(item, texts[step["step_ref"]], case, declared, recorded, errors)
+    if _has_remainder_cycle(declared):
+        errors["remainder_cycle"].append("after_portions")
     return errors
+
+
+def test_different_quotes_may_start_at_the_same_offset() -> None:
+    text = "Add the melted butter."
+    assert _occurrences(text, ["melted butter", "melted"]) == [8, 8]
+    assert _occurrences(text, ["melted", "melted"]) is None
 
 
 OUTPUTS = _load(OUTPUTS_PATH)
@@ -462,11 +557,7 @@ def test_invalid_model_output_fails_only_where_labelled(entry: dict[str, Any]) -
     # that the validator (#709) has to reject on its own.
     schema_errors = _validate(entry["output"], OUTPUT_SCHEMA)
     assert bool(schema_errors) == (entry["violation"] == "schema"), schema_errors
-    if entry["violation"] in (
-        "evidence",
-        "remainder_dependencies",
-        "state",
-        "portion",
-    ):
+    if entry["violation"] != "schema":
+        assert entry["violation"] in RULE_LABELS
         rule_errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
         assert rule_errors[entry["violation"]], rule_errors

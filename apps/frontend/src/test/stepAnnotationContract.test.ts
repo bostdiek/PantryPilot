@@ -16,7 +16,7 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
   const cases = examples?.cases ?? [];
   const byId = (id: string) => cases.find((c) => c.id === id)!;
 
-  it('loads all 33 development cases', () => {
+  it('loads all 34 development cases', () => {
     expect(examples?.contract).toBe('pantrypilot.step-ingredient-annotations');
     expect(cases.map((c) => c.id)).toEqual(
       Array.from({ length: 34 }, (_, i) => String(i + 1).padStart(2, '0'))

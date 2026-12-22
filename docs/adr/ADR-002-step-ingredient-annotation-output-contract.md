@@ -56,5 +56,5 @@ Candidate B is rejected. Its schema is kept with the probe record.
   * The validator checks arithmetic, not reading. A model can misread a step (for example, treat "half the sugar" as the whole amount) and still pass. Measurement in #711 against the reviewed cases and owner review are the mitigation.
   * Arithmetic checks can't judge meaning. A model can pick the wrong ingredients for a group with internally consistent numbers. The `inferred_group` warning, together with owner approval of the whole recipe, is the mitigation.
   * The evidence is one sample per candidate, on short synthetic cases, through a harness without provider-enforced structured output. Generation (#711) must measure again with the production prompt and strict mode. It must also confirm provider support for `pattern`, `minLength`, and `minItems`, or enforce them only in the validator.
-  * The development set is only partly owner-reviewed (9 of 30). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
+  * The development set is only partly owner-reviewed (9 of 34). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
   * Any change to the snapshot fields, output schema, vocabulary, or policy needs a new contract version and a superseding ADR.
