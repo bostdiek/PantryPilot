@@ -12,7 +12,7 @@ This folder defines what a step amount reminder is before storage, prompts, vali
 |------|---------|
 | [schemas/snapshot.v1.schema.json](schemas/snapshot.v1.schema.json) | Source snapshot: the only recipe data a model sees |
 | [schemas/output-quantity.v1.schema.json](schemas/output-quantity.v1.schema.json) | Selected model output: amounts plus provenance for each step |
-| [examples/v1.json](examples/v1.json) | 33 development cases with expected portions, step results, and visible rows |
+| [examples/v1.json](examples/v1.json) | 34 development cases with expected portions, step results, and visible rows |
 | [examples/v1-outputs.json](examples/v1-outputs.json) | A valid model output for every case, plus labelled invalid outputs for the validator (#709) |
 | [probe/](probe/README.md) | Feasibility probe record, including the rejected Candidate B schema |
 
@@ -29,7 +29,7 @@ A snapshot is an immutable copy of the recipe fields that a model may read.
 Excluded fields include database UUIDs, timestamps, the recipe title, the description, tags, and nutrition.
 
 * **Snapshot-local refs.** Ingredients are `i1`, `i2`, … in list order. Steps are `s1`, `s2`, … in instruction order. Refs exist only within one snapshot. Live recipe-ingredient UUIDs change when the recipe is edited, so they never appear in model input or output. The application maps refs back to rows when it stores the snapshot.
-* **Exact quantities.** A `quantity` is the stored value written exactly as a decimal or integer string, such as `0.75` or `2`. A fraction string such as `3/4` is also accepted. The application never rounds or guesses: `0.333` stays 333/1000 and is never read as 1/3. All arithmetic uses exact rationals.
+* **Exact quantities.** A `quantity` is the stored value written exactly as a decimal or integer string, such as `0.75` or `2`. A fraction string such as `3/4` is also accepted. The application never rounds or guesses: `0.333` stays 333/1000 and is never read as 1/3. All arithmetic uses exact rationals. Model output quantities and fractions are never negative; a negative listed amount withholds its step (case 26).
 * **Binding.** Every snapshot field is part of the source binding. The persistence layer (#708) owns the fingerprint algorithm and storage. Each example also carries `snapshot_sha256`, the SHA-256 of the snapshot serialized as JSON with sorted keys, no whitespace, and UTF-8 encoding. That hash only checks the integrity of the examples. It is not the #708 fingerprint.
 
 ## Resolved annotation
@@ -115,24 +115,33 @@ The validator (#709) applies these checks. A schema failure, a step list that do
 3. Each `unit` equals the listed unit.
 4. Each `quantity` equals the amount derived from its provenance, using exact rationals:
    * `total`: the listed quantity
-   * `explicit`: the amount the step states
+   * `explicit`: the sum of the amounts its evidence states in the listed unit (1/4 cup plus 1/4 cup is 1/2 cup)
    * `fraction` and `equal_split`: the listed quantity times `fraction`
    * `remainder`: the listed quantity minus the portions in `after_portions`
 
    The operands must come from the text, not only from the model:
 
+   * An amount is a non-negative number followed by the listed unit, or by the ingredient name when the ingredient has no unit ("2 eggs"). A signed amount such as "-1 cup" is not an operand. Only an `explicit` item's evidence may state an amount; a `fraction`, `equal_split`, `remainder`, or `total` quote that states one contradicts its basis.
    * A `total` basis is invalid when its evidence states an amount, a fraction, a split, or a remainder (a number, `half`, `portion`, `remaining`, `rest`). "Chop half the onion" can't claim the list total.
-   * A `fraction` basis needs an evidence quote that states that fraction, either as a number (`1/3`) or as a word the validator recognizes (`half`, `a third`, `a quarter`, `two thirds`, `three quarters`).
+   * A `fraction` basis needs an evidence quote that states that fraction as a proportion of the same ingredient: a number (`1/3`) or a recognized word (`half`, `a third`, `a quarter`, `two thirds`, `three quarters`), then an optional `of` and `the`, then the ingredient name. "Half the sugar" grounds a sugar fraction. "1/4 cup sugar" is an amount, not a fraction, and "half the sugar and all of the flour" doesn't ground a flour fraction.
    * An `equal_split` basis needs the same step or an earlier step to split that ingredient into N equal portions, and `fraction` must be 1/N. The split phrase must name the ingredient: "split the flour into two equal portions" grounds flour, not the sugar added in the same step.
-   * A `remainder` lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, including portions recorded on withheld steps, and nothing else. Cycles are invalid.
+   * A `remainder` needs an evidence quote that asks for the rest (`remaining` or `rest`). It lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, including portions recorded on withheld steps, and nothing else. Cycles are invalid.
 
-   These checks apply where a portion first appears. A later item for the same portion, such as "the melted butter" after "melt half the butter", repeats the portion's ingredient, quantity, unit, and provenance; its evidence only needs to show the use. An operand the validator can't find in the text withholds the step.
+   These checks apply where a portion first appears. A later item for the same portion, such as "the melted butter" after "melt half the butter", repeats the portion's ingredient, quantity, unit, and provenance; its evidence only needs to show the use, and it must not state an amount. A quote that states an amount is a new allocation and needs its own portion, so two separate 1/4 cup additions can't share one portion and be counted once. An operand the validator can't find in the text withholds the step.
 5. A `portion_id` refers to one ingredient, quantity, unit, and provenance everywhere it appears, and appears at most once per step.
 6. Allocations are checked in step order (policy rule 6).
-7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`.
+7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`. An item is `stated` exactly when its evidence states an amount (rule 4), so the model can't mark a stated amount as unstated and show a second reminder beside it.
 8. A reminder whose evidence names neither its ingredient nor a portion or group the recipe defines, such as "one portion" after "split the sugar into two equal portions", is an inferred group. It needs `inferred_group` (policy rule 5).
 
 Visible rows are the unstated items on `add` steps that pass every check.
+
+### Trust boundary
+
+These checks are lexical. They tie every number, fraction, split, and remainder to quoted step text, but they don't parse sentences, so an output that passes can still misread a step in a way the text patterns don't catch. When a pattern is unsure, the step is withheld rather than shown. Three things cover what the lexical checks can't:
+
+* The validator (#709) owns any deeper checks. New edge cases of the same kind become validator rules and fixtures there. They change this contract only when they change the output shape or the policy.
+* Generation (#711) measures accuracy against the reviewed cases.
+* Owner review of the whole recipe remains the final check before reminders are trusted.
 
 ### Rejected candidate
 
@@ -146,7 +155,8 @@ Candidate B had the model return amount expressions (allocation events, amount k
 | Preparation and later use of one portion | 06, 18, 33 |
 | Already stated, existing amounts per ingredient | 07, 08 |
 | Stick vs. tablespoons: list amount shown, no conversion | 09 |
-| Remainder, fraction, equal split | 10, 11, 14, 19, 32, 33 |
+| Remainder, fraction, equal split | 10, 11, 14, 19, 32, 33, 34 |
+| Fraction of one ingredient beside another ingredient | 34 |
 | Equal split of one ingredient beside another ingredient | 32 |
 | Repeated quarter cups in one step | 14 |
 | Unknown split ("a little", "divided") | 12, 13, 31 |
@@ -163,4 +173,4 @@ Candidate B had the model return amount expressions (allocation events, amount k
 
 ## Example review status
 
-Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 33 answers. Cases 31-33 were added after the probe, from pull request review. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.
+Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 34 answers. Cases 31-34 were added after the probe, from pull request review. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.

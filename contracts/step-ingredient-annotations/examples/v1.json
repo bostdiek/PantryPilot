@@ -2989,6 +2989,154 @@
         "status": "draft-ai-authored",
         "notes": "Added after the probe. A fraction portion and a remainder portion are each prepared and then reused; each is grounded where it first appears."
       }
+    },
+    {
+      "id": "34",
+      "band": "hard",
+      "scenarios": [
+        "fraction_of_total",
+        "fraction_attribution",
+        "remainder"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "sugar",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "flour",
+            "quantity": "2",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Add half the sugar and all of the flour."
+          },
+          {
+            "ref": "s2",
+            "text": "Add the remaining sugar."
+          }
+        ]
+      },
+      "snapshot_sha256": "4c05ddf284410489624d10562d1406343c55b15ff744facad6aee43d90450e10",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "source": "fraction"
+          },
+          {
+            "id": "p2",
+            "ingredient_ref": "i2",
+            "quantity": "2",
+            "unit": "cup",
+            "source": "total"
+          },
+          {
+            "id": "p3",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "source": "remainder"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "half the sugar",
+                    "start": 4
+                  }
+                ]
+              },
+              {
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "flour",
+                    "start": 34
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "remaining sugar",
+                    "start": 8
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "portion_id": "p2",
+            "quantity": "2",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "portion_id": "p3",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": "remaining"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Added after the probe. The fraction belongs to the sugar; the flour in the same step keeps its list total."
+      }
     }
   ]
 }

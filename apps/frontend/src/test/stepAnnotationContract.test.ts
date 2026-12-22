@@ -19,7 +19,7 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
   it('loads all 33 development cases', () => {
     expect(examples?.contract).toBe('pantrypilot.step-ingredient-annotations');
     expect(cases.map((c) => c.id)).toEqual(
-      Array.from({ length: 33 }, (_, i) => String(i + 1).padStart(2, '0'))
+      Array.from({ length: 34 }, (_, i) => String(i + 1).padStart(2, '0'))
     );
   });
 

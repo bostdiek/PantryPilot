@@ -1458,6 +1458,84 @@
         ],
         "warnings": []
       }
+    },
+    {
+      "case": "34",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "half the sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "flour"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
     }
   ],
   "invalid": [
@@ -2553,6 +2631,373 @@
                 "evidence": [
                   {
                     "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "negative-quantity",
+      "case": "10",
+      "violation": "schema",
+      "reason": "The stated portion is -1/4 cup, which would make the remainder 5/4 cup. Amounts can't be negative.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "-1/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "5/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "fraction-is-an-amount",
+      "case": "10",
+      "violation": "grounding",
+      "reason": "The step states 1/4 cup, an amount, but the output claims a fraction of 1/4 of the list total.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/4",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "fraction-of-other-ingredient",
+      "case": "34",
+      "violation": "grounding",
+      "reason": "Half applies to the sugar, but the flour item claims half of the flour.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "half the sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "half the sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "remainder-without-cue",
+      "case": "20",
+      "violation": "grounding",
+      "reason": "s2 says 3/4 cup, but the output claims the 1/2 cup remainder. Nothing in s2 asks for the rest.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "reuse-restates-amount",
+      "case": "20",
+      "violation": "grounding",
+      "reason": "s2 states a new 3/4 cup, but the output reuses p1 so the addition is counted once.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "already_present",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "stated-flag-flipped",
+      "case": "07",
+      "violation": "stated",
+      "reason": "The step states 1 cup milk, but the output marks it unstated and shows a reminder beside it.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1 cup milk"
                   }
                 ]
               }

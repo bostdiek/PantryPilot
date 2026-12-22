@@ -51,8 +51,9 @@ Candidate B is rejected. Its schema is kept with the probe record.
 * **Easier**
   * Every visible number traces to a provenance rule the validator can recompute exactly. Arithmetic errors withhold a step instead of showing a wrong amount.
   * The output is close to what is displayed, so prompts, review screens, and tests can be read directly.
-  * #709 starts from 33 valid outputs and 18 labelled invalid ones in `examples/v1-outputs.json`.
+  * #709 starts from 34 valid outputs and 24 labelled invalid ones in `examples/v1-outputs.json`.
 * **Harder or still open**
+  * The grounding checks are lexical, not a sentence parser. The contract README's trust boundary sends further edge cases of that kind to the validator (#709).
   * Arithmetic checks can't judge meaning. A model can pick the wrong ingredients for a group with internally consistent numbers. The `inferred_group` warning, together with owner approval of the whole recipe, is the mitigation.
   * The evidence is one sample per candidate, on short synthetic cases, through a harness without provider-enforced structured output. Generation (#711) must measure again with the production prompt and strict mode. It must also confirm provider support for `pattern`, `minLength`, and `minItems`, or enforce them only in the validator.
   * The development set is only partly owner-reviewed (9 of 30). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
