@@ -9,12 +9,12 @@ This folder records the bounded probe that informed the choice of output contrac
 | Model and setting | GPT-6 Luna, medium reasoning |
 | Requests | 2, one per candidate, no retries (the owner authorized at most 2) |
 | Harness | Copilot task harness with tools disabled by instruction; no provider structured-output enforcement |
-| Inputs | The 30 snapshots from `examples/v1.json` (`examples_version` `1.0.0-draft`), one JSON line per case |
+| Inputs | The 30 snapshots from the earlier draft of `examples/v1.json` (`examples_version` `1.0.0-draft`), one JSON line per case. They match cases 01-30 of the current file; cases 31-36 came later. |
 | Prompts | [prompt-quantity.txt](prompt-quantity.txt) (SHA-256 prefix `27110242692589e9`) and [prompt-expression.txt](prompt-expression.txt) (`6c047134fb265775`), version `probe-1` |
 | Raw outputs | [output-quantity.json](output-quantity.json) and [output-expression.json](output-expression.json), stored byte-for-byte as returned |
 | Scores | [scores.json](scores.json) (draft key) and [scores-reviewed-key.json](scores-reviewed-key.json) |
 
-Both prompts share the same policy text, which is adapted from the earlier V1.1 rules and the V2 candidate. They differ only in the output-mode section and the response schema. The schemas are [../schemas/output-quantity.v1.schema.json](../schemas/output-quantity.v1.schema.json) and the rejected [output-expression.v1.schema.json](output-expression.v1.schema.json), each with an `id` field added and wrapped as `{"cases": [...]}`. The quantity schema was later extended with the `inferred_group` warning after the owner walkthrough (see case 16 under Disagreements). The probe prompts embed the earlier enum.
+Both prompts share the same policy text, which is adapted from the earlier V1.1 rules and the V2 candidate. They differ only in the output-mode section and the response schema. The schemas are [../schemas/output-quantity.v1.schema.json](../schemas/output-quantity.v1.schema.json) and the rejected [output-expression.v1.schema.json](output-expression.v1.schema.json), each with an `id` field added and wrapped as `{"cases": [...]}`. The quantity schema was later extended with the `inferred_group` warning after the owner walkthrough (see case 16 under Disagreements). Its quantity and fraction patterns were also tightened to reject negative values; the probe schema allowed a leading `-`. The probe prompts embed the earlier enum and patterns.
 
 ## Scoring method
 
@@ -56,7 +56,7 @@ After the walkthrough, the same two responses were scored again against the revi
 | Wrong or extra numeric rows | 0 | 0 |
 | Step-state agreement | 37 / 40 | 35 / 40 |
 
-Every remaining disagreement is a withheld step that the reviewed policy now settles: cases 09, 20 s1, and 23. The probe prompts told the models to withhold in those situations, so the models followed their instructions. These are safe misses, not wrong numbers. A prompt built from the reviewed policy (#711) must be measured again.
+Every remaining disagreement for candidate A is a withheld step that the reviewed policy now settles: cases 09, 20 s1, and 23. Candidate B also disagreed on cases 11 and 22, described above. The probe prompts told the models to withhold in those situations, so the models followed their instructions. These are safe misses, not wrong numbers. A prompt built from the reviewed policy (#711) must be measured again.
 
 ## Static provider-constraint check
 

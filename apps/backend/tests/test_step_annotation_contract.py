@@ -134,7 +134,9 @@ _TYPE_CHECKS: dict[str, Any] = {
 
 def _string_errors(value: str, schema: dict[str, Any], path: str) -> list[str]:
     errors = []
-    if "pattern" in schema and not re.search(schema["pattern"], value):
+    # ECMAScript `$` never matches before a trailing newline; Python's does.
+    pattern = schema.get("pattern")
+    if pattern is not None and not re.search(pattern.replace("$", r"\Z"), value):
         errors.append(f"{path}: {value!r} does not match {schema['pattern']}")
     if len(value) < schema.get("minLength", 0):
         errors.append(f"{path}: shorter than minLength")
@@ -497,6 +499,23 @@ def _state_error(step: dict[str, Any]) -> bool:
     return False
 
 
+def _check_reuse(
+    item: dict[str, Any],
+    first: dict[str, Any],
+    failed: dict[str, str],
+    errors: dict[str, list[str]],
+) -> None:
+    pid = item["portion_id"]
+    if _portion_key(first) != _portion_key(item):
+        errors["portion"].append(pid)
+        # A conflict is a quantity failure, so it outranks an evidence failure.
+        if failed.get(pid, "evidence") == "evidence":
+            failed[pid] = "portion"
+    elif pid in failed:
+        # Reusing a rejected portion would show the rejected amount.
+        errors[failed[pid]].append(pid)
+
+
 def _check_item(
     item: dict[str, Any],
     text: str,
@@ -508,15 +527,14 @@ def _check_item(
 ) -> None:
     ref, pid = item["ingredient_ref"], item["portion_id"]
     ingredients = {i["ref"]: i for i in case.snapshot["ingredients"]}
-    if _occurrences(text, [e["quote"] for e in item["evidence"]]) is None:
+    bad_evidence = _occurrences(text, [e["quote"] for e in item["evidence"]]) is None
+    if bad_evidence:
         errors["evidence"].append(pid)
     if pid in declared:
-        if _portion_key(declared[pid]) != _portion_key(item):
-            errors["portion"].append(pid)
-        elif pid in failed:
-            # Reusing a rejected portion would show the rejected amount.
-            errors[failed[pid]].append(pid)
+        _check_reuse(item, declared[pid], failed, errors)
         return
+    if ref not in ingredients:
+        return  # reported as a reference error
     # Report one root cause per item. A failed item stays recorded as claimed,
     # so it still counts toward allocations and later remainders.
     if _remainder_error(item, recorded):
@@ -536,6 +554,8 @@ def _check_item(
         failed[pid] = "over_allocation"
     if pid in failed:
         errors[failed[pid]].append(pid)
+    elif bad_evidence:
+        failed[pid] = "evidence"
 
 
 def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
@@ -543,25 +563,21 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
     check structure only; reading the step text is the model's job."""
     errors: dict[str, list[str]] = {k: [] for k in RULE_LABELS}
     texts = {s["ref"]: s["text"] for s in case.snapshot["steps"]}
-    if ("missing_steps" in output["warnings"]) != (not texts):
-        errors["state"].append("warnings")
     if [s["step_ref"] for s in output["steps"]] != list(texts):
         errors["step_list"].append("steps")
-        return errors
     refs = {i["ref"] for i in case.snapshot["ingredients"]}
-    unknown = [
+    errors["reference"].extend(
         i["ingredient_ref"]
         for s in output["steps"]
         for i in s["items"]
         if i["ingredient_ref"] not in refs
-    ]
-    if unknown:
-        errors["reference"].extend(unknown)
-        return errors
+    )
+    # Keep checking the known steps and refs, so a fixture labelled step_list
+    # or reference can't hide a second violation.
     recorded: list[tuple[str, str]] = []
     declared: dict[str, dict[str, Any]] = {}
     failed: dict[str, str] = {}
-    for step in output["steps"]:
+    for step in (s for s in output["steps"] if s["step_ref"] in texts):
         if _state_error(step):
             errors["state"].append(step["step_ref"])
         pids = [i["portion_id"] for i in step["items"]]
@@ -609,6 +625,36 @@ def test_reusing_a_rejected_portion_fails_the_same_way() -> None:
     entry = next(e for e in OUTPUTS["invalid"] if e["id"] == "reuse-after-overflow")
     errors = _output_rule_errors(entry["output"], CASES_BY_ID["35"])
     assert errors["over_allocation"] == ["p2", "p2"]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "label"),
+    [
+        ("reuse-after-bad-evidence", "evidence"),
+        ("reuse-after-portion-conflict", "portion"),
+    ],
+)
+def test_every_failure_propagates_to_later_reuse(fixture: str, label: str) -> None:
+    entry = next(e for e in OUTPUTS["invalid"] if e["id"] == fixture)
+    errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
+    assert errors[label] == ["p1", "p1"]
+
+
+def test_portion_conflict_outranks_an_earlier_evidence_failure() -> None:
+    first = OUTPUTS["valid"][0]["output"]["steps"][0]["items"][0]
+    errors: dict[str, list[str]] = {k: [] for k in RULE_LABELS}
+    failed = {first["portion_id"]: "evidence"}
+    _check_reuse({**first, "quantity": "99"}, first, failed, errors)
+    _check_reuse(first, first, failed, errors)
+    assert errors["portion"] == [first["portion_id"]] * 2
+
+
+def test_step_level_failure_keeps_its_valid_portions() -> None:
+    entry = next(e for e in OUTPUTS["valid"] if e["case"] == "06")
+    output = copy.deepcopy(entry["output"])
+    output["steps"][0]["state"] = "already_present"
+    errors = _output_rule_errors(output, CASES_BY_ID["06"])
+    assert {k: v for k, v in errors.items() if v} == {"state": ["s1"]}
 
 
 def test_different_quotes_may_start_at_the_same_offset() -> None:

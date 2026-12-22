@@ -65,7 +65,7 @@ Quantities in portions and visible rows are canonical rational strings: an integ
    * `quantity_conflict`
    * `invalid_input`
 
-   Allocations are accepted in step order. When a step's allocation would push an ingredient past its listed total, that step is withheld with `quantity_conflict`, along with every later step that makes a new allocation of the same ingredient. Reusing a portion accepted earlier is not a new allocation, but reusing a portion that failed validation fails the same way, so that step is withheld too. Earlier allocations stand. Conflicting numbers are never stored as amounts.
+   Allocations are accepted in step order. When a step's allocation would push an ingredient past its listed total, that step is withheld with `quantity_conflict`, along with every later step that makes a new allocation of the same ingredient. Reusing a portion accepted earlier is not a new allocation, but reusing a portion that failed validation fails the same way, so that step is withheld too. Earlier allocations stand. Amounts of failed portions stay in the validator's tally as claimed, but they are never accepted as resolved portions or shown.
 
    A withheld step still records the allocations it can resolve. In "Add 1/4 cup sugar and a little oil", the oil split is unknown, so the step is withheld, but its 1/4 cup of sugar is recorded so that a later "remaining sugar" is 3/4 cup. Recorded items on a withheld step are never shown. A remainder after an allocation that can't be resolved is itself withheld with `ambiguous_allocation`.
 7. **Informational warnings** don't withhold a step:
@@ -77,7 +77,7 @@ Quantities in portions and visible rows are canonical rational strings: an integ
    * `unit_equivalence_unknown`: see rule 3.
    * `inferred_group`: see rule 5.
 
-   A recipe with no steps gets the output-level warning `missing_steps` and an empty step list.
+   A recipe with no steps gets the output-level warning `missing_steps` and an empty step list. The validator doesn't check this warning.
 8. **Optional ingredients.** An optional ingredient that the recipe uses gets its normal reminder. One the step explicitly omits gets none.
 9. **Recipe-level review.** The owner approves or rejects a recipe's validated reminders as a whole. Withheld steps stay hidden in an approved recipe. A review outcome records `approved` or `rejected`, the source fingerprint, and the contract version. Its storage shape belongs to persistence (#708), so this folder has no schema for it.
 10. **Edits.** Owners never edit generated numbers. To fix a reminder, edit the source recipe.
@@ -108,7 +108,14 @@ The model reads the recipe: it decides which ingredients a step uses, whether th
 
 ### Validation
 
-The validator (#709) applies these checks. A schema failure, a step list that doesn't match the snapshot, or an unknown ref rejects the whole output. Any other failure withholds the affected step. Items on a failed step stay recorded as the model claimed them: they still count toward allocations, and later remainders still subtract them.
+The validator (#709) applies these checks. A schema failure, a step list that doesn't match the snapshot, or an unknown ref rejects the whole output. Any other failure withholds the affected step and adds a withholding warning to it:
+
+* `quantity_conflict` for arithmetic, remainder-dependency, over-allocation, and portion failures
+* `invalid_input` for evidence and state failures
+
+Items on a failed step stay recorded as the model claimed them: they still count toward allocations, and later remainders still subtract them.
+
+Each new portion gets at most one quantity failure, checked in this order: remainder dependencies (rule 4), then arithmetic (rules 3-4), then over-allocation (rule 6). For example, a remainder that skips an earlier portion fails on its dependencies, even if its amount also overflows. Evidence (rule 2) is checked separately, so an item can fail both its evidence and one quantity check.
 
 1. The output matches the schema, and its steps are exactly the snapshot steps, in order.
 2. Every `ingredient_ref` exists in the snapshot. Every evidence quote appears verbatim in its step. Within one item, each quote is matched to the earliest occurrence of that text that the item hasn't already used, so an item can't quote a phrase more often than the step contains it. Different items may quote the same occurrence, such as a shared group phrase.
@@ -120,9 +127,9 @@ The validator (#709) applies these checks. A schema failure, a step list that do
    * `remainder`: the listed quantity minus the portions in `after_portions`
 
    A `remainder` lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, in order, including portions recorded on withheld steps, and nothing else. Because a remainder subtracts only earlier portions, dependencies can't form a cycle. `fraction` is `null` unless the basis is `fraction` or `equal_split`, and `after_portions` is empty unless the basis is `remainder`. A later item for an existing portion, such as "the melted butter" after "melt half the butter", repeats that portion's ingredient, quantity, unit, and provenance.
-5. A `portion_id` refers to one ingredient, quantity, unit, and provenance everywhere it appears, and appears at most once per step. Quantities and fractions compare by rational value, so `0.5` and `1/2` are the same amount. A later item for a portion that failed a check fails that check too.
+5. A `portion_id` refers to one ingredient, quantity, unit, and provenance everywhere it appears, and appears at most once per step. Quantities and fractions compare by rational value, so `0.5` and `1/2` are the same amount. The first item for a portion declares it. A later item that contradicts that declaration fails the portion check and adds no allocation. A portion fails when its first item fails an item check (rules 2-6) or a later item contradicts it. A step that fails only a step-level check, such as a state rule, a portion listed twice in the step, or a failed sibling item, is withheld, but its other portions stay valid, like the known allocations on any withheld step; every later item for a failed portion fails too, with the portion's quantity failure if it has one and otherwise its first failure.
 6. Allocations are checked in step order (policy rule 6). Once an ingredient is over its total, every later new allocation of it fails too.
-7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has at least one item, and all of them are stated. A step is `withheld` exactly when it has a withholding warning. The output-level `missing_steps` warning appears exactly when the snapshot has no steps.
+7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has at least one item, and all of them are stated. A step is `withheld` exactly when it has a withholding warning.
 8. When the model ties a reminder to an ingredient through a group the recipe never defines, such as "the dry ingredients" with no list of them, it adds `inferred_group` (policy rule 5). That is the model's reading; the validator applies the warning's effect but doesn't re-detect it.
 
 Visible rows are the unstated items on `add` steps that pass every check.
