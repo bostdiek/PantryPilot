@@ -3137,6 +3137,205 @@
         "status": "draft-ai-authored",
         "notes": "Added after the probe. The fraction belongs to the sugar; the flour in the same step keeps its list total."
       }
+    },
+    {
+      "id": "35",
+      "band": "hard",
+      "scenarios": [
+        "over_allocation",
+        "after_overflow"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "sugar",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Add 1/2 cup sugar."
+          },
+          {
+            "ref": "s2",
+            "text": "Add 3/4 cup sugar."
+          },
+          {
+            "ref": "s3",
+            "text": "Sprinkle 1/4 cup sugar on top."
+          }
+        ]
+      },
+      "snapshot_sha256": "67c13ac007a6d054937810a7d2886101b156f4374a57e3315cd08590f5567310",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "source": "explicit"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar",
+                    "start": 4
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          },
+          {
+            "step_ref": "s3",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          }
+        ],
+        "visible_rows": []
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Added from PR #718 review. The earlier 1/2 cup stands; s2 overflows the 1 cup total, so s2 and the later new sugar allocation in s3 are withheld."
+      }
+    },
+    {
+      "id": "36",
+      "band": "grounding",
+      "scenarios": [
+        "non_bmp_text"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "olive oil",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "onion",
+            "quantity": "1",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "🔥 Heat the olive oil, then add the onion 🧅."
+          }
+        ]
+      },
+      "snapshot_sha256": "8b0a8d862c6e5075fc1b925ab04f6bfe1c7ed5ec76006576beffd9e1f0abd58d",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "source": "total"
+          },
+          {
+            "id": "p2",
+            "ingredient_ref": "i2",
+            "quantity": "1",
+            "unit": null,
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "olive oil",
+                    "start": 11
+                  }
+                ]
+              },
+              {
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "onion",
+                    "start": 35
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "portion_id": "p2",
+            "quantity": "1",
+            "unit": null,
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Added from PR #718 review. The emoji are outside the Basic Multilingual Plane, so evidence offsets count Unicode code points, not UTF-16 code units."
+      }
     }
   ]
 }

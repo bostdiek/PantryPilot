@@ -1536,6 +1536,106 @@
         ],
         "warnings": []
       }
+    },
+    {
+      "case": "35",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          },
+          {
+            "step_ref": "s3",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "case": "36",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "2",
+                "unit": "tbsp",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "olive oil"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": null,
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "onion"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
     }
   ],
   "invalid": [
@@ -1830,7 +1930,7 @@
       "id": "total-mismatch",
       "case": "01",
       "violation": "arithmetic",
-      "reason": "Basis total, but the quantity differs from the listed 1 cup.",
+      "reason": "Basis total, but the item claims 1/2 cup of the listed 1 cup.",
       "output": {
         "steps": [
           {
@@ -1842,7 +1942,7 @@
                 "portion_id": "p1",
                 "role": "use",
                 "stated": false,
-                "quantity": "2",
+                "quantity": "1/2",
                 "unit": "cup",
                 "provenance": {
                   "basis": "total",
@@ -1902,7 +2002,7 @@
       "id": "fraction-mismatch",
       "case": "11",
       "violation": "arithmetic",
-      "reason": "Half of 1 cup is claimed as 3/4 cup.",
+      "reason": "Half of 1 cup is claimed as 3/4 cup. The later remainder is consistent with that claim, so only the fraction is wrong.",
       "output": {
         "steps": [
           {
@@ -1939,7 +2039,7 @@
                 "portion_id": "p2",
                 "role": "use",
                 "stated": false,
-                "quantity": "1/2",
+                "quantity": "1/4",
                 "unit": "cup",
                 "provenance": {
                   "basis": "remainder",
@@ -2061,8 +2161,8 @@
     {
       "id": "remainder-cycle",
       "case": "10",
-      "violation": "remainder_cycle",
-      "reason": "p1 is the remainder after p2, and p2 is the remainder after p1.",
+      "violation": "remainder_dependencies",
+      "reason": "p1 is the remainder after p2, and p2 is the remainder after p1. p1 subtracts a portion that isn't earlier, so the cycle fails the dependency rule.",
       "output": {
         "steps": [
           {
@@ -2418,6 +2518,578 @@
                   },
                   {
                     "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "allocation-after-overflow",
+      "case": "35",
+      "violation": "over_allocation",
+      "reason": "s2 records 3/4 cup against a 1 cup total after 1/2 cup, and s3 records another 1/4 cup. Both steps overflow and must be withheld without recording those amounts.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "already_present",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": true,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "step_ref": "s3",
+            "state": "already_present",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "reuse-after-overflow",
+      "case": "35",
+      "violation": "over_allocation",
+      "reason": "s2 records an overflowing 3/4 cup, and s3 reuses that rejected portion, which would show 3/4 cup.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/2 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "already_present",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": true,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "step_ref": "s3",
+            "state": "add",
+            "warnings": [],
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "add-without-unstated",
+      "case": "07",
+      "violation": "state",
+      "reason": "An add step whose only item is already stated.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1 cup milk"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "already-present-with-unstated",
+      "case": "01",
+      "violation": "state",
+      "reason": "An already_present step with unstated items.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "already_present",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "withheld-without-warning",
+      "case": "31",
+      "violation": "state",
+      "reason": "A withheld step with no withholding warning.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": true,
+                "quantity": "1/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "3/4",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "after_portions": [
+                    "p1"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "remaining sugar"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s3",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "add-with-withholding-warning",
+      "case": "01",
+      "violation": "state",
+      "reason": "An add step that carries ambiguous_identity.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "missing-steps-warning-dropped",
+      "case": "25",
+      "violation": "state",
+      "reason": "A recipe with no steps omits the missing_steps warning.",
+      "output": {
+        "steps": [],
+        "warnings": []
+      }
+    },
+    {
+      "id": "unused-fraction",
+      "case": "01",
+      "violation": "arithmetic",
+      "reason": "A total item carries a fraction it doesn't use.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": "1/2",
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "milk"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i2",
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "sugar"
+                  }
+                ]
+              },
+              {
+                "ingredient_ref": "i3",
+                "portion_id": "p3",
+                "role": "use",
+                "stated": false,
+                "quantity": "1",
+                "unit": "stick",
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "after_portions": []
+                },
+                "evidence": [
+                  {
+                    "quote": "butter"
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "unused-after-portions",
+      "case": "11",
+      "violation": "arithmetic",
+      "reason": "A fraction item lists after_portions, which only a remainder uses.",
+      "output": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "quantity": "1/2",
+                "unit": "cup",
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "after_portions": [
+                    "p2"
+                  ]
+                },
+                "evidence": [
+                  {
+                    "quote": "half the sugar"
                   }
                 ]
               }

@@ -28,7 +28,7 @@ The owner then reviewed nine cases and changed four policies:
 
 * A step in a different unit shows the list amount, without conversion.
 * Obvious undefined groups map to their members.
-* Over-allocation withholds only the step that overflows.
+* Over-allocation keeps the earlier allocations. Only the overflowing step and later new allocations of that ingredient are withheld.
 * An unlisted ingredient doesn't hide the listed ones in the same step.
 
 Against the reviewed key, Candidate A has no wrong rows. Its only misses are steps that the probe-time prompt told it to withhold.
@@ -51,10 +51,10 @@ Candidate B is rejected. Its schema is kept with the probe record.
 * **Easier**
   * Every visible number traces to a provenance rule the validator can recompute exactly. Arithmetic errors withhold a step instead of showing a wrong amount.
   * The output is close to what is displayed, so prompts, review screens, and tests can be read directly.
-  * #709 starts from 34 valid outputs and 16 labelled invalid ones in `examples/v1-outputs.json`.
+  * #709 starts from 36 valid outputs and 25 labelled invalid ones in `examples/v1-outputs.json`.
 * **Harder or still open**
   * The validator checks arithmetic, not reading. A model can misread a step (for example, treat "half the sugar" as the whole amount) and still pass. Measurement in #711 against the reviewed cases and owner review are the mitigation.
   * Arithmetic checks can't judge meaning. A model can pick the wrong ingredients for a group with internally consistent numbers. The `inferred_group` warning, together with owner approval of the whole recipe, is the mitigation.
   * The evidence is one sample per candidate, on short synthetic cases, through a harness without provider-enforced structured output. Generation (#711) must measure again with the production prompt and strict mode. It must also confirm provider support for `pattern`, `minLength`, and `minItems`, or enforce them only in the validator.
-  * The development set is only partly owner-reviewed (9 of 34). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
+  * The development set is only partly owner-reviewed (9 of 36). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
   * Any change to the snapshot fields, output schema, vocabulary, or policy needs a new contract version and a superseding ADR.

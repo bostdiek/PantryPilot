@@ -16,10 +16,10 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
   const cases = examples?.cases ?? [];
   const byId = (id: string) => cases.find((c) => c.id === id)!;
 
-  it('loads all 34 development cases', () => {
+  it('loads all 36 development cases', () => {
     expect(examples?.contract).toBe('pantrypilot.step-ingredient-annotations');
     expect(cases.map((c) => c.id)).toEqual(
-      Array.from({ length: 34 }, (_, i) => String(i + 1).padStart(2, '0'))
+      Array.from({ length: 36 }, (_, i) => String(i + 1).padStart(2, '0'))
     );
   });
 
@@ -31,6 +31,28 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
         else expect(rows.length).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('counts evidence offsets in Unicode code points, not UTF-16 units', () => {
+    for (const example of cases) {
+      const texts = new Map(
+        example.snapshot.steps.map((s) => [s.ref, Array.from(s.text)])
+      );
+      for (const step of example.expected.steps) {
+        const codePoints = texts.get(step.step_ref)!;
+        for (const { quote, start } of step.reminders.flatMap(
+          (r) => r.evidence
+        )) {
+          const length = Array.from(quote).length;
+          expect(codePoints.slice(start, start + length).join('')).toBe(quote);
+        }
+      }
+    }
+    const [step] = byId('36').snapshot.steps;
+    expect(step.text.indexOf('olive oil')).toBe(12);
+    expect(byId('36').expected.steps[0].reminders[0].evidence[0].start).toBe(
+      11
+    );
   });
 
   it('shows the same portion beside the preparation and later use steps', () => {

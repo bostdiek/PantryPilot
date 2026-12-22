@@ -3,6 +3,7 @@
 The examples live outside the backend package so the frontend can read them too.
 """
 
+import copy
 import hashlib
 import json
 import re
@@ -14,8 +15,16 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 
-CONTRACT_DIR = (
-    Path(__file__).resolve().parents[3] / "contracts" / "step-ingredient-annotations"
+_CONTRACT_SUBDIR = Path("contracts") / "step-ingredient-annotations"
+# The backend dev container mounts only apps/backend, so search upward and skip
+# below when the shared folder is absent.
+CONTRACT_DIR = next(
+    (
+        parent / _CONTRACT_SUBDIR
+        for parent in Path(__file__).resolve().parents
+        if (parent / _CONTRACT_SUBDIR).is_dir()
+    ),
+    _CONTRACT_SUBDIR,
 )
 SCHEMA_DIR = CONTRACT_DIR / "schemas"
 EXAMPLES_PATH = CONTRACT_DIR / "examples" / "v1.json"
@@ -28,6 +37,20 @@ WITHHOLDING_WARNINGS = {
     "invalid_input",
 }
 CANONICAL_RATIONAL = re.compile(r"^(0|[1-9][0-9]*)(/[1-9][0-9]*)?$")
+
+
+def _is_canonical(value: str) -> bool:
+    """An integer, or a reduced fraction with a denominator above 1."""
+    if not CANONICAL_RATIONAL.match(value):
+        return False
+    number = Fraction(value)
+    expected = (
+        str(number.numerator)
+        if number.denominator == 1
+        else f"{number.numerator}/{number.denominator}"
+    )
+    return value == expected
+
 
 if not CONTRACT_DIR.is_dir():  # pragma: no cover - only outside a full checkout
     pytest.skip(f"contract folder not found at {CONTRACT_DIR}", allow_module_level=True)
@@ -189,7 +212,7 @@ SNAPSHOT_SCHEMA = _load(SCHEMA_DIR / "snapshot.v1.schema.json")
 
 
 def test_examples_cover_the_dev_cases_without_claiming_approval() -> None:
-    assert [c.id for c in CASES] == [f"{i:02d}" for i in range(1, 35)]
+    assert [c.id for c in CASES] == [f"{i:02d}" for i in range(1, 37)]
     assert DOC["set"] == "dev"
     assert DOC["heldout"]["status"] == "not-registered"
     # Widening this set needs the recipe owner's review, not just an edit.
@@ -248,7 +271,7 @@ def test_expected_result_is_consistent_with_its_snapshot(case: Case) -> None:
 
     for portion in expected.portions:
         assert portion.ingredient_ref in ingredients
-        assert CANONICAL_RATIONAL.match(portion.quantity), portion
+        assert _is_canonical(portion.quantity), portion
         assert portion.unit == ingredients[portion.ingredient_ref]["unit"]
 
     for ref, ingredient in ingredients.items():
@@ -306,6 +329,23 @@ def test_visible_rows_are_the_unstated_reminders_on_add_steps(case: Case) -> Non
         if not r.stated
     ]
     assert case.expected.visible_rows == derived
+    assert all(_is_canonical(row.quantity) for row in derived)
+
+
+def test_canonical_quantities_are_reduced() -> None:
+    assert all(_is_canonical(v) for v in ("0", "1", "3/4", "12"))
+    assert not any(_is_canonical(v) for v in ("2/4", "1/1", "0/1", "0.5", "01"))
+
+
+def test_evidence_offsets_count_unicode_code_points() -> None:
+    case = next(c for c in CASES if c.id == "36")
+    text = case.snapshot["steps"][0]["text"]
+    span = case.expected.steps[0].reminders[0].evidence[0]
+    assert span.quote == "olive oil"
+    assert span.start == 11
+    assert text[span.start :].startswith(span.quote)
+    # JavaScript string indexes count UTF-16 code units, which put it at 12.
+    assert len(text[: span.start].encode("utf-16-le")) // 2 == 12
 
 
 def test_withheld_step_keeps_its_known_allocation_for_a_later_remainder() -> None:
@@ -373,7 +413,6 @@ RULE_LABELS = (
     "evidence",
     "arithmetic",
     "over_allocation",
-    "remainder_cycle",
     "remainder_dependencies",
     "state",
     "portion",
@@ -381,12 +420,22 @@ RULE_LABELS = (
 
 
 def _remainder_error(item: dict[str, Any], recorded: list[tuple[str, str]]) -> bool:
-    """A remainder subtracts every earlier portion of its ingredient exactly once."""
+    """A remainder subtracts every earlier portion of its ingredient exactly once.
+    Only earlier portions qualify, so remainder dependencies can't form a cycle."""
     prov = item["provenance"]
     if prov["basis"] != "remainder":
         return False
     earlier = [p for r, p in recorded if r == item["ingredient_ref"]]
     return bool(prov["after_portions"] != list(dict.fromkeys(earlier)))
+
+
+def _unused_operand(item: dict[str, Any]) -> bool:
+    """Provenance fields a basis doesn't use must be empty."""
+    prov = item["provenance"]
+    uses_fraction = prov["basis"] in ("fraction", "equal_split")
+    if (prov["fraction"] is not None) != uses_fraction:
+        return True
+    return prov["basis"] != "remainder" and bool(prov["after_portions"])
 
 
 def _derived_quantity(
@@ -396,7 +445,7 @@ def _derived_quantity(
     prov = item["provenance"]
     if prov["basis"] == "total":
         return listed
-    if prov["basis"] in ("fraction", "equal_split") and prov["fraction"]:
+    if prov["basis"] in ("fraction", "equal_split") and prov["fraction"] is not None:
         return listed * Fraction(prov["fraction"])
     if prov["basis"] == "remainder" and all(
         p in declared for p in prov["after_portions"]
@@ -413,7 +462,7 @@ def _arithmetic_error(
 ) -> bool:
     if item["unit"] != ingredient["unit"]:
         return True
-    if ingredient["quantity"] is None:
+    if ingredient["quantity"] is None or _unused_operand(item):
         return True
     if item["provenance"]["basis"] == "explicit":
         return False
@@ -421,16 +470,31 @@ def _arithmetic_error(
     return expected is None or expected != Fraction(item["quantity"])
 
 
-def _has_remainder_cycle(declared: dict[str, dict[str, Any]]) -> bool:
-    def reaches(start: str, node: str, seen: set[str]) -> bool:
-        for dep in (
-            declared.get(node, {}).get("provenance", {}).get("after_portions", [])
-        ):
-            if dep == start or (dep not in seen and reaches(start, dep, seen | {dep})):
-                return True
-        return False
+def _portion_key(item: dict[str, Any]) -> tuple[Any, ...]:
+    """A portion's identity, comparing amounts as exact rationals."""
+    prov = item["provenance"]
+    fraction = prov["fraction"]
+    return (
+        item["ingredient_ref"],
+        Fraction(item["quantity"]),
+        item["unit"],
+        prov["basis"],
+        None if fraction is None else Fraction(fraction),
+        tuple(prov["after_portions"]),
+    )
 
-    return any(reaches(pid, pid, {pid}) for pid in declared)
+
+def _state_error(step: dict[str, Any]) -> bool:
+    items, state = step["items"], step["state"]
+    if (state == "withheld") != bool(WITHHOLDING_WARNINGS & set(step["warnings"])):
+        return True
+    if state == "none":
+        return bool(items)
+    if state == "add":
+        return not any(not i["stated"] for i in items)
+    if state == "already_present":
+        return not items or not all(i["stated"] for i in items)
+    return False
 
 
 def _check_item(
@@ -439,32 +503,39 @@ def _check_item(
     case: "Case",
     declared: dict[str, dict[str, Any]],
     recorded: list[tuple[str, str]],
+    failed: dict[str, str],
     errors: dict[str, list[str]],
 ) -> None:
     ref, pid = item["ingredient_ref"], item["portion_id"]
     ingredients = {i["ref"]: i for i in case.snapshot["ingredients"]}
     if _occurrences(text, [e["quote"] for e in item["evidence"]]) is None:
         errors["evidence"].append(pid)
-    definition = {
-        k: item[k] for k in ("ingredient_ref", "quantity", "unit", "provenance")
-    }
     if pid in declared:
-        if declared[pid] != definition:
+        if _portion_key(declared[pid]) != _portion_key(item):
             errors["portion"].append(pid)
+        elif pid in failed:
+            # Reusing a rejected portion would show the rejected amount.
+            errors[failed[pid]].append(pid)
         return
+    # Report one root cause per item. A failed item stays recorded as claimed,
+    # so it still counts toward allocations and later remainders.
     if _remainder_error(item, recorded):
-        errors["remainder_dependencies"].append(pid)
-    if _arithmetic_error(item, ingredients[ref], declared):
-        errors["arithmetic"].append(pid)
-    declared[pid] = definition
+        failed[pid] = "remainder_dependencies"
+    elif _arithmetic_error(item, ingredients[ref], declared):
+        failed[pid] = "arithmetic"
+    declared[pid] = item
     recorded.append((ref, pid))
     listed = ingredients[ref]["quantity"]
     allocated = sum(
         (Fraction(declared[p]["quantity"]) for r, p in recorded if r == ref),
         Fraction(0),
     )
-    if listed is not None and allocated > Fraction(listed):
-        errors["over_allocation"].append(pid)
+    # Once an ingredient is over its total, every later new allocation of it
+    # overflows too, so those steps are withheld as well.
+    if pid not in failed and listed is not None and allocated > Fraction(listed):
+        failed[pid] = "over_allocation"
+    if pid in failed:
+        errors[failed[pid]].append(pid)
 
 
 def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
@@ -472,6 +543,8 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
     check structure only; reading the step text is the model's job."""
     errors: dict[str, list[str]] = {k: [] for k in RULE_LABELS}
     texts = {s["ref"]: s["text"] for s in case.snapshot["steps"]}
+    if ("missing_steps" in output["warnings"]) != (not texts):
+        errors["state"].append("warnings")
     if [s["step_ref"] for s in output["steps"]] != list(texts):
         errors["step_list"].append("steps")
         return errors
@@ -487,21 +560,22 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
         return errors
     recorded: list[tuple[str, str]] = []
     declared: dict[str, dict[str, Any]] = {}
+    failed: dict[str, str] = {}
     for step in output["steps"]:
-        if step["state"] == "none" and step["items"]:
+        if _state_error(step):
             errors["state"].append(step["step_ref"])
         pids = [i["portion_id"] for i in step["items"]]
         if len(pids) != len(set(pids)):
             errors["portion"].append(step["step_ref"])
         for item in step["items"]:
-            _check_item(item, texts[step["step_ref"]], case, declared, recorded, errors)
-    if _has_remainder_cycle(declared):
-        errors["remainder_cycle"].append("after_portions")
+            _check_item(
+                item, texts[step["step_ref"]], case, declared, recorded, failed, errors
+            )
     return errors
 
 
 def test_arithmetic_rejects_missing_operands() -> None:
-    item = {
+    item: dict[str, Any] = {
         "unit": "cup",
         "quantity": "1/2",
         "provenance": {"basis": "fraction", "fraction": None, "after_portions": []},
@@ -509,6 +583,32 @@ def test_arithmetic_rejects_missing_operands() -> None:
     assert _arithmetic_error(item, {"unit": "cup", "quantity": "1"}, {})
     item["provenance"] = {"basis": "total", "fraction": None, "after_portions": []}
     assert _arithmetic_error(item, {"unit": "cup", "quantity": None}, {})
+    item["provenance"]["basis"] = "explicit"
+    assert _arithmetic_error(item, {"unit": "cup", "quantity": None}, {})
+
+
+def test_reused_portion_compares_amounts_as_rationals() -> None:
+    entry = next(e for e in OUTPUTS["valid"] if e["case"] == "33")
+    output = copy.deepcopy(entry["output"])
+    reuse = output["steps"][1]["items"][0]
+    reuse["quantity"] = "0.5"
+    reuse["provenance"]["fraction"] = "2/4"
+    errors = _output_rule_errors(output, CASES_BY_ID["33"])
+    assert all(v == [] for v in errors.values()), errors
+
+
+def test_later_allocations_after_an_overflow_are_flagged() -> None:
+    entry = next(
+        e for e in OUTPUTS["invalid"] if e["id"] == "allocation-after-overflow"
+    )
+    errors = _output_rule_errors(entry["output"], CASES_BY_ID["35"])
+    assert errors["over_allocation"] == ["p2", "p3"]
+
+
+def test_reusing_a_rejected_portion_fails_the_same_way() -> None:
+    entry = next(e for e in OUTPUTS["invalid"] if e["id"] == "reuse-after-overflow")
+    errors = _output_rule_errors(entry["output"], CASES_BY_ID["35"])
+    assert errors["over_allocation"] == ["p2", "p2"]
 
 
 def test_different_quotes_may_start_at_the_same_offset() -> None:
@@ -543,7 +643,7 @@ def test_valid_model_output_conforms_and_matches_the_expected_result(
                 i["ingredient_ref"],
                 i["role"],
                 i["stated"],
-                i["quantity"],
+                Fraction(i["quantity"]),
                 i["unit"],
                 i["provenance"]["basis"],
                 [e["quote"] for e in i["evidence"]],
@@ -555,7 +655,7 @@ def test_valid_model_output_conforms_and_matches_the_expected_result(
                 portions[r.portion_id].ingredient_ref,
                 r.role,
                 r.stated,
-                portions[r.portion_id].quantity,
+                Fraction(portions[r.portion_id].quantity),
                 portions[r.portion_id].unit,
                 portions[r.portion_id].source,
                 [e.quote for e in r.evidence],
@@ -574,3 +674,5 @@ def test_invalid_model_output_fails_only_where_labelled(entry: dict[str, Any]) -
         assert entry["violation"] in RULE_LABELS
         rule_errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
         assert rule_errors[entry["violation"]], rule_errors
+        others = {k: v for k, v in rule_errors.items() if k != entry["violation"]}
+        assert all(v == [] for v in others.values()), rule_errors
