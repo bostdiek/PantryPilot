@@ -85,6 +85,7 @@ async def grocery_client() -> AsyncIterator[tuple[AsyncClient, AsyncSession]]:
                 prep TEXT DEFAULT '{}',
                 is_optional BOOLEAN DEFAULT 0,
                 user_notes TEXT,
+                position INTEGER NOT NULL DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )

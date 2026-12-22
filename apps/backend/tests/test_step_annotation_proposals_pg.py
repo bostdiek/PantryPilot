@@ -1,0 +1,593 @@
+"""PostgreSQL tests for source-bound step annotation proposals."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any, cast
+from unittest.mock import AsyncMock, patch
+from uuid import UUID, uuid4
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import selectinload
+
+from api.v1.recipes import create_recipe, delete_recipe, update_recipe
+from crud.step_annotation_proposals import (
+    CompletionOutcome,
+    ProposalVersions,
+    complete_proposal_if_current,
+    enqueue_pending_proposal,
+    get_current_proposals,
+    lock_recipe_for_source_change,
+    purge_expired_proposals,
+    sync_recipe_source_binding,
+)
+from crud.step_annotation_source import CONTRACT_VERSION, load_current_source
+from models.base import Base
+from models.ingredient_names import Ingredient
+from models.recipe_ingredients import RecipeIngredient
+from models.recipes_names import Recipe
+from models.step_annotation_proposals import StepAnnotationProposal
+from models.users import User
+from schemas.recipes import RecipeCreate, RecipeUpdate
+
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(
+        not os.environ.get("PANTRYPILOT_TEST_POSTGRES_URL"),
+        reason="PANTRYPILOT_TEST_POSTGRES_URL is required for PostgreSQL tests",
+    ),
+]
+
+VERSIONS = ProposalVersions(
+    contract_version=CONTRACT_VERSION,
+    prompt_version="prompt-1",
+    model_config_version="model-1",
+)
+INGREDIENTS = [
+    {"name": "flour", "quantity_value": 2, "quantity_unit": "cup"},
+    {"name": "milk", "quantity_value": 0.1, "quantity_unit": "cup"},
+    {"name": "salt", "quantity_value": None, "quantity_unit": None},
+]
+
+
+@dataclass
+class Env:
+    engine: AsyncEngine
+    sessions: async_sessionmaker[AsyncSession]
+    user: User
+    other_user: User
+
+
+@pytest_asyncio.fixture
+async def env() -> AsyncIterator[Env]:
+    url = os.environ["PANTRYPILOT_TEST_POSTGRES_URL"]
+    schema = f"step_annotations_{uuid4().hex}"
+    admin = create_async_engine(url)
+    async with admin.begin() as connection:
+        await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        await connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+    engine = create_async_engine(
+        url,
+        connect_args={"server_settings": {"search_path": f"{schema},public"}},
+    )
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(
+                lambda sync_connection: Base.metadata.create_all(
+                    sync_connection, checkfirst=False
+                )
+            )
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        user_id, other_id = uuid4(), uuid4()
+        async with sessions() as session:
+            session.add_all(
+                [
+                    User(
+                        id=user_id,
+                        username="annotation-owner",
+                        email="annotation-owner@example.com",
+                        hashed_password="test",
+                    ),
+                    User(
+                        id=other_id,
+                        username="annotation-other",
+                        email="annotation-other@example.com",
+                        hashed_password="test",
+                    ),
+                ]
+            )
+            await session.commit()
+        with (
+            patch(
+                "api.v1.recipes.check_recipe_duplicate",
+                AsyncMock(return_value={"exact_match": None, "is_duplicate": False}),
+            ),
+            patch(
+                "api.v1.recipes.generate_recipe_embedding",
+                AsyncMock(side_effect=RuntimeError("no provider in tests")),
+            ),
+        ):
+            yield Env(
+                engine=engine,
+                sessions=sessions,
+                user=cast(User, SimpleNamespace(id=user_id, is_admin=False)),
+                other_user=cast(User, SimpleNamespace(id=other_id, is_admin=False)),
+            )
+    finally:
+        await engine.dispose()
+        async with admin.begin() as connection:
+            await connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        await admin.dispose()
+
+
+async def _create(env: Env, ingredients: list[dict[str, Any]] | None = None) -> UUID:
+    payload = RecipeCreate.model_validate(
+        {
+            "title": f"Pancakes {uuid4().hex[:8]}",
+            "prep_time_minutes": 5,
+            "cook_time_minutes": 10,
+            "serving_min": 2,
+            "instructions": ["Whisk the flour and milk.", "Cook the batter."],
+            "category": "breakfast",
+            "ingredients": ingredients if ingredients is not None else INGREDIENTS,
+        }
+    )
+    async with env.sessions() as session:
+        response = await create_recipe(payload, session, env.user)
+    assert response.data is not None
+    return response.data.id
+
+
+async def _update(env: Env, recipe_id: UUID, **changes: Any) -> None:
+    async with env.sessions() as session:
+        await update_recipe(
+            recipe_id, RecipeUpdate.model_validate(changes), session, env.user
+        )
+
+
+async def _enqueue(env: Env, recipe_id: UUID) -> StepAnnotationProposal:
+    async with env.sessions() as session:
+        owner = await lock_recipe_for_source_change(session, recipe_id)
+        assert owner is not None
+        source = await sync_recipe_source_binding(session, recipe_id)
+        assert source is not None
+        proposal = await enqueue_pending_proposal(
+            session,
+            user_id=owner,
+            recipe_id=recipe_id,
+            source=source,
+            versions=VERSIONS,
+        )
+        await session.commit()
+    return proposal
+
+
+async def _claim(env: Env, proposal_id: UUID) -> UUID:
+    token = uuid4()
+    async with env.sessions() as session:
+        proposal = await session.get(StepAnnotationProposal, proposal_id)
+        assert proposal is not None
+        proposal.processing_status = "processing"
+        proposal.claim_token = token
+        await session.commit()
+    return token
+
+
+async def _reload(env: Env, proposal_id: UUID) -> StepAnnotationProposal | None:
+    async with env.sessions() as session:
+        return await session.get(StepAnnotationProposal, proposal_id)
+
+
+async def test_metadata_and_identical_edits_keep_proposals_current(env: Env) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+
+    await _update(env, recipe_id, title="Renamed pancakes", description="Fluffy")
+    await _update(env, recipe_id, ingredients=INGREDIENTS)
+
+    current = await _reload(env, proposal.id)
+    assert current is not None
+    assert current.superseded_at is None
+    assert current.processing_status == "queued"
+    async with env.sessions() as session:
+        source = await load_current_source(session, recipe_id)
+    assert source is not None
+    assert source.fingerprint == proposal.source_fingerprint
+    assert source.snapshot["ingredients"][1]["quantity"] == "0.1"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"instructions": ["Cook the batter.", "Whisk the flour and milk."]},
+        {"serving_max": 4},
+        {"ingredients": [INGREDIENTS[1], INGREDIENTS[0], INGREDIENTS[2]]},
+        {"ingredients": [{**INGREDIENTS[0], "quantity_value": 3}, *INGREDIENTS[1:]]},
+    ],
+    ids=["steps", "servings", "ingredient-order", "quantity"],
+)
+async def test_source_changes_supersede_and_cancel(
+    env: Env, changes: dict[str, Any]
+) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+
+    await _update(env, recipe_id, **changes)
+
+    stale = await _reload(env, proposal.id)
+    assert stale is not None
+    assert stale.superseded_at is not None
+    assert stale.processing_status == "cancelled"
+    async with env.sessions() as session:
+        current = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+    assert current is not None
+    assert current.latest is None and current.approved is None
+
+    # Restoring the old content never revives the superseded row.
+    await _update(env, recipe_id, ingredients=INGREDIENTS)
+    replacement = await _enqueue(env, recipe_id)
+    assert replacement.id != proposal.id
+
+
+async def test_concurrent_enqueues_create_one_active_row(env: Env) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        source = await load_current_source(session, recipe_id)
+    assert source is not None
+
+    async with env.sessions() as first, env.sessions() as second:
+        winner = await enqueue_pending_proposal(
+            first,
+            user_id=env.user.id,
+            recipe_id=recipe_id,
+            source=source,
+            versions=VERSIONS,
+        )
+        racing = asyncio.create_task(
+            enqueue_pending_proposal(
+                second,
+                user_id=env.user.id,
+                recipe_id=recipe_id,
+                source=source,
+                versions=VERSIONS,
+            )
+        )
+        await asyncio.sleep(0.2)
+        assert not racing.done()
+        await first.commit()
+        loser = await asyncio.wait_for(racing, timeout=5)
+        await second.commit()
+
+    assert loser.id == winner.id
+    async with env.sessions() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(StepAnnotationProposal).where(
+                        StepAnnotationProposal.recipe_id == recipe_id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(rows) == 1
+
+
+async def test_completion_outcomes(env: Env) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    token = await _claim(env, proposal.id)
+
+    async with env.sessions() as session:
+        outcome = await complete_proposal_if_current(
+            session, proposal_id=proposal.id, claim_token=uuid4(), payload={}
+        )
+        assert outcome is CompletionOutcome.LOST_CLAIM
+    async with env.sessions() as session:
+        outcome = await complete_proposal_if_current(
+            session, proposal_id=proposal.id, claim_token=token, payload={"ok": 1}
+        )
+        await session.commit()
+    assert outcome is CompletionOutcome.COMPLETED
+    completed = await _reload(env, proposal.id)
+    assert completed is not None
+    assert completed.processing_status == "completed"
+    assert completed.payload == {"ok": 1}
+    assert completed.claim_token is None
+    async with env.sessions() as session:
+        outcome = await complete_proposal_if_current(
+            session, proposal_id=proposal.id, claim_token=token, payload={}
+        )
+    assert outcome is CompletionOutcome.LOST_CLAIM
+
+    async with env.sessions() as session:
+        outcome = await complete_proposal_if_current(
+            session, proposal_id=uuid4(), claim_token=token, payload={}
+        )
+    assert outcome is CompletionOutcome.MISSING
+
+
+async def test_completion_waits_for_an_inflight_edit(env: Env) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    token = await _claim(env, proposal.id)
+
+    async with env.sessions() as editor, env.sessions() as worker:
+        await lock_recipe_for_source_change(editor, recipe_id)
+        recipe = await editor.get(Recipe, recipe_id)
+        assert recipe is not None
+        recipe.instructions = ["Edited while the worker ran."]
+        await sync_recipe_source_binding(editor, recipe_id)
+
+        completion = asyncio.create_task(
+            complete_proposal_if_current(
+                worker, proposal_id=proposal.id, claim_token=token, payload={}
+            )
+        )
+        await asyncio.sleep(0.2)
+        assert not completion.done()
+        await editor.commit()
+        outcome = await asyncio.wait_for(completion, timeout=5)
+        await worker.commit()
+
+    assert outcome is CompletionOutcome.STALE
+    stale = await _reload(env, proposal.id)
+    assert stale is not None
+    assert stale.processing_status == "cancelled"
+    assert stale.payload is None
+
+
+async def test_edit_waits_for_an_inflight_completion(env: Env) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    token = await _claim(env, proposal.id)
+
+    async with env.sessions() as worker:
+        outcome = await complete_proposal_if_current(
+            worker, proposal_id=proposal.id, claim_token=token, payload={"ok": 1}
+        )
+        assert outcome is CompletionOutcome.COMPLETED
+        edit = asyncio.create_task(
+            _update(env, recipe_id, instructions=["Edited after completion."])
+        )
+        await asyncio.sleep(0.2)
+        assert not edit.done()
+        await worker.commit()
+        await asyncio.wait_for(edit, timeout=5)
+
+    completed = await _reload(env, proposal.id)
+    assert completed is not None
+    assert completed.processing_status == "completed"
+    assert completed.superseded_at is not None
+
+
+async def test_deleted_recipe_cascades_and_blocks_completion(env: Env) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    token = await _claim(env, proposal.id)
+
+    async with env.sessions() as session:
+        await delete_recipe(recipe_id, session, env.user)
+
+    assert await _reload(env, proposal.id) is None
+    async with env.sessions() as session:
+        outcome = await complete_proposal_if_current(
+            session, proposal_id=proposal.id, claim_token=token, payload={}
+        )
+    assert outcome is CompletionOutcome.MISSING
+
+    # With its recipes and ingredients gone, the owner can be deleted too.
+    async with env.sessions() as session:
+        await session.execute(
+            delete(Ingredient).where(Ingredient.user_id == env.user.id)
+        )
+        await session.execute(delete(User).where(User.id == env.user.id))
+        await session.commit()
+
+
+async def test_owner_foreign_key_cascades(env: Env) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    async with env.sessions() as session:
+        row = await session.get(StepAnnotationProposal, proposal.id)
+        assert row is not None
+        row.user_id = env.other_user.id
+        await session.commit()
+    async with env.sessions() as session:
+        owned = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+    assert owned is not None and owned.latest is None
+    async with env.sessions() as session:
+        await session.execute(delete(User).where(User.id == env.other_user.id))
+        await session.commit()
+    assert await _reload(env, proposal.id) is None
+
+
+async def test_one_current_approval_per_recipe(env: Env) -> None:
+    recipe_id = await _create(env)
+    first = await _enqueue(env, recipe_id)
+    async with env.sessions() as session:
+        source = await load_current_source(session, recipe_id)
+        assert source is not None
+        second = StepAnnotationProposal(
+            user_id=env.user.id,
+            recipe_id=recipe_id,
+            contract_version=CONTRACT_VERSION,
+            prompt_version="prompt-2",
+            model_config_version="model-1",
+            source_fingerprint=source.fingerprint,
+            source_snapshot=source.snapshot,
+            processing_status="completed",
+            review_status="approved",
+        )
+        session.add(second)
+        row = await session.get(StepAnnotationProposal, first.id)
+        assert row is not None
+        row.processing_status = "completed"
+        await session.commit()
+
+    async with env.sessions() as session:
+        row = await session.get(StepAnnotationProposal, first.id)
+        assert row is not None
+        row.review_status = "approved"
+        with pytest.raises(
+            IntegrityError, match="uq_step_annotation_proposals_current_approval"
+        ):
+            await session.commit()
+
+    async with env.sessions() as session:
+        row = await session.get(StepAnnotationProposal, first.id)
+        assert row is not None
+        row.processing_status = "failed"
+        row.review_status = "approved"
+        with pytest.raises(IntegrityError, match="review_requires_completed"):
+            await session.commit()
+
+    async with env.sessions() as session:
+        current = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+        hidden = await get_current_proposals(
+            session, user_id=env.other_user.id, recipe_id=recipe_id
+        )
+    assert current is not None and current.approved is not None
+    assert current.approved.id == second.id
+    assert hidden is None
+
+
+async def test_purge_keeps_current_history(env: Env) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        source = await load_current_source(session, recipe_id)
+    assert source is not None
+    now = datetime.now(UTC)
+    old = now - timedelta(days=31)
+
+    def row(**values: Any) -> StepAnnotationProposal:
+        return StepAnnotationProposal(
+            user_id=env.user.id,
+            recipe_id=recipe_id,
+            contract_version=CONTRACT_VERSION,
+            prompt_version=f"prompt-{uuid4().hex[:6]}",
+            model_config_version="model-1",
+            source_fingerprint=source.fingerprint,
+            source_snapshot=source.snapshot,
+            **values,
+        )
+
+    rows = {
+        "old_superseded": row(processing_status="completed", superseded_at=old),
+        "new_superseded": row(processing_status="completed", superseded_at=now),
+        "old_failed": row(processing_status="failed", updated_at=old),
+        "old_completed": row(processing_status="completed", updated_at=old),
+        "old_cancelled": row(processing_status="cancelled", updated_at=old),
+        "old_queued": row(processing_status="queued", updated_at=old),
+        "old_processing": row(processing_status="processing", updated_at=old),
+    }
+    async with env.sessions() as session:
+        session.add_all(rows.values())
+        await session.commit()
+        deleted = await purge_expired_proposals(
+            session, older_than=now - timedelta(days=30)
+        )
+        await session.commit()
+
+    assert deleted == 3
+    for purged in ("old_superseded", "old_failed", "old_cancelled"):
+        assert await _reload(env, rows[purged].id) is None
+    for kept in ("new_superseded", "old_completed", "old_queued", "old_processing"):
+        assert await _reload(env, rows[kept].id) is not None
+
+
+async def test_ingredient_order_is_persisted(env: Env) -> None:
+    recipe_id = await _create(env)
+    reordered = [INGREDIENTS[2], INGREDIENTS[0]]
+    await _update(env, recipe_id, ingredients=reordered)
+
+    async with env.sessions() as session:
+        recipe = (
+            await session.execute(
+                select(Recipe)
+                .where(Recipe.id == recipe_id)
+                .options(
+                    selectinload(Recipe.recipeingredients).selectinload(
+                        RecipeIngredient.ingredient
+                    )
+                )
+            )
+        ).scalar_one()
+        source = await load_current_source(session, recipe_id)
+    names = [ri.ingredient.ingredient_name for ri in recipe.recipeingredients]
+    assert names == ["salt", "flour"]
+    assert [ri.position for ri in recipe.recipeingredients] == [0, 1]
+    assert source is not None
+    assert [item["name"] for item in source.snapshot["ingredients"]] == names
+
+
+async def test_update_and_delete_serialize_without_deadlock(env: Env) -> None:
+    recipe_id = await _create(env)
+    embedding_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_embedding(*_args: Any) -> None:
+        embedding_started.set()
+        await release.wait()
+        raise RuntimeError("no provider in tests")
+
+    with patch("api.v1.recipes.generate_recipe_embedding", slow_embedding):
+        edit = asyncio.create_task(
+            _update(env, recipe_id, ingredients=[INGREDIENTS[0]])
+        )
+        await asyncio.wait_for(embedding_started.wait(), timeout=5)
+        async with env.sessions() as session:
+            deletion = asyncio.create_task(delete_recipe(recipe_id, session, env.user))
+            await asyncio.sleep(0.2)
+            assert not deletion.done()
+            release.set()
+            await asyncio.wait_for(edit, timeout=5)
+            await asyncio.wait_for(deletion, timeout=5)
+
+    async with env.sessions() as session:
+        assert await session.get(Recipe, recipe_id) is None
+
+
+async def test_unrepresentable_legacy_source_supersedes_and_still_saves(
+    env: Env,
+) -> None:
+    recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    async with env.sessions() as session:
+        await session.execute(
+            text(
+                "UPDATE recipe_ingredients SET quantity_value = 'Infinity' "
+                "WHERE recipe_id = :recipe_id AND position = 0"
+            ),
+            {"recipe_id": recipe_id},
+        )
+        await session.commit()
+
+    await _update(env, recipe_id, title="Still saveable")
+
+    stale = await _reload(env, proposal.id)
+    assert stale is not None
+    assert stale.superseded_at is not None
+    assert stale.processing_status == "cancelled"

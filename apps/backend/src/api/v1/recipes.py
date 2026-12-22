@@ -19,6 +19,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from crud.step_annotation_proposals import (
+    lock_recipe_for_source_change,
+    sync_recipe_source_binding,
+)
 from dependencies.auth import (
     check_resource_access,
     check_resource_write_access,
@@ -159,7 +163,7 @@ async def create_recipe(
 
         # Process ingredients
         recipe_ingredients = []
-        for ing_data in recipe_data.ingredients:
+        for position, ing_data in enumerate(recipe_data.ingredients):
             # Check if ingredient already exists by name for this user
             # Use case-insensitive matching to align with the unique index
             # on (user_id, LOWER(ingredient_name))
@@ -200,6 +204,7 @@ async def create_recipe(
                 quantity_unit=ing_data.quantity_unit,
                 prep=prep_data,
                 is_optional=ing_data.is_optional,
+                position=position,
             )
             db.add(recipe_ingredient)
             recipe_ingredients.append(recipe_ingredient)
@@ -221,6 +226,10 @@ async def create_recipe(
                 f"Failed to generate embedding for recipe {new_recipe.id}: {e}"
             )
             # Continue without embedding - can backfill later
+
+        # The new recipe is invisible to other transactions until commit, so it
+        # needs no row lock before binding its source.
+        await _bind_saved_recipe_source(db, new_recipe.id)
 
         # Commit all changes
         await db.commit()
@@ -279,6 +288,16 @@ async def create_recipe(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"An error occurred while creating the recipe: {str(e)}",
         ) from e
+
+
+async def _bind_saved_recipe_source(db: AsyncSession, recipe_id: UUIDType) -> None:
+    """Keep step annotation proposals bound to the source being saved.
+
+    Call after every source change in the save transaction and before commit.
+    Proposals for a different source are superseded in the same transaction.
+    Callers of an existing recipe must hold its row lock.
+    """
+    await sync_recipe_source_binding(db, recipe_id)
 
 
 def _recipe_to_response(
@@ -463,7 +482,7 @@ async def _replace_recipe_ingredients(
     )
 
     new_ris: list[RecipeIngredient] = []
-    for ing in ingredients_data:
+    for position, ing in enumerate(ingredients_data):
         ingredient = await _get_or_create_ingredient(db, ing.name, user_id)
 
         ri = RecipeIngredient(
@@ -478,6 +497,7 @@ async def _replace_recipe_ingredients(
                 "size_descriptor": ing.prep.size_descriptor if ing.prep else None,
             },
             is_optional=ing.is_optional,
+            position=position,
         )
         db.add(ri)
         new_ris.append(ri)
@@ -747,6 +767,10 @@ async def update_recipe(
     )
 
     try:
+        # Lock before touching the source so this edit, deletion, and proposal
+        # completion all take the recipe lock first and can't deadlock.
+        await lock_recipe_for_source_change(db, recipe.id)
+
         # Apply scalar updates
         _apply_scalar_updates(recipe, recipe_data)
 
@@ -777,6 +801,11 @@ async def update_recipe(
                     f"Failed to regenerate embedding for recipe {recipe.id}: {e}"
                 )
                 # Continue without embedding update
+
+        # Re-take the lock in case an ingredient conflict rolled back the
+        # transaction, then bind proposals to the source being committed.
+        await lock_recipe_for_source_change(db, recipe.id)
+        await _bind_saved_recipe_source(db, recipe.id)
 
         await db.commit()
         await db.refresh(recipe)
@@ -817,7 +846,8 @@ async def delete_recipe(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ApiResponse[None]:
-    stmt = select(Recipe).where(Recipe.id == recipe_id)
+    # Lock the recipe so deletion serializes with proposal completion and review.
+    stmt = select(Recipe).where(Recipe.id == recipe_id).with_for_update()
     result = await db.execute(stmt)
     recipe = result.scalars().first()
 
