@@ -139,6 +139,12 @@ ACTIVE_PROPOSAL_INDEX_COLUMNS = (
     StepAnnotationProposal.prompt_version,
     StepAnnotationProposal.model_config_version,
 )
+# Literal SQL so ON CONFLICT can infer the partial index. With bound
+# parameters, PostgreSQL can't match the predicate once it switches to a
+# generic plan for a prepared statement.
+ACTIVE_PROPOSAL_INDEX_PREDICATE = sa.text(
+    "processing_status IN ('queued', 'processing') AND superseded_at IS NULL"
+)
 ACTIVE_PROPOSAL_INDEX_WHERE = sa.and_(
     StepAnnotationProposal.processing_status.in_(ACTIVE_PROCESSING_STATUSES),
     StepAnnotationProposal.superseded_at.is_(None),

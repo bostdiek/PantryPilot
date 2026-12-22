@@ -211,3 +211,21 @@ def test_builder_reproduces_every_v1_example_snapshot() -> None:
         assert built == expected, case["id"]
         # The fingerprint is domain-separated from the examples' integrity hash.
         assert fingerprint_source_snapshot(built) != case["snapshot_sha256"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (
+            "12345678901234567890123456789.1",
+            "12345678901234567890123456789.2",
+        ),
+        (
+            "1.12345678901234567890123456781",
+            "1.12345678901234567890123456782",
+        ),
+    ],
+)
+def test_long_quantities_keep_distinct_text(first: str, second: str) -> None:
+    assert format_quantity(Decimal(first)) == first
+    assert format_quantity(Decimal(second)) == second

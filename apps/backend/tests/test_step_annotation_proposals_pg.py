@@ -24,7 +24,12 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import selectinload
 
-from api.v1.recipes import create_recipe, delete_recipe, update_recipe
+from api.v1.recipes import (
+    _get_or_create_ingredient,
+    create_recipe,
+    delete_recipe,
+    update_recipe,
+)
 from crud.step_annotation_proposals import (
     CompletionOutcome,
     ProposalVersions,
@@ -591,3 +596,113 @@ async def test_unrepresentable_legacy_source_supersedes_and_still_saves(
     assert stale is not None
     assert stale.superseded_at is not None
     assert stale.processing_status == "cancelled"
+    async with env.sessions() as session:
+        current = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+    assert current is not None
+    assert current.source is None
+    assert current.approved is None
+    assert current.latest is None
+
+
+async def test_update_applies_to_state_committed_while_waiting(env: Env) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        original = (await session.get_one(Recipe, recipe_id)).name
+
+    async with env.sessions() as editor:
+        await lock_recipe_for_source_change(editor, recipe_id)
+        recipe = await editor.get_one(Recipe, recipe_id)
+        recipe.name = "Edited concurrently"
+        await editor.flush()
+        restore = asyncio.create_task(_update(env, recipe_id, title=original))
+        await asyncio.sleep(0.2)
+        assert not restore.done()
+        await editor.commit()
+        await asyncio.wait_for(restore, timeout=5)
+
+    async with env.sessions() as session:
+        assert (await session.get_one(Recipe, recipe_id)).name == original
+
+
+async def test_repeated_enqueues_on_one_connection(env: Env) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        ids = set()
+        for _ in range(8):
+            await lock_recipe_for_source_change(session, recipe_id)
+            source = await sync_recipe_source_binding(session, recipe_id)
+            assert source is not None
+            proposal = await enqueue_pending_proposal(
+                session,
+                user_id=env.user.id,
+                recipe_id=recipe_id,
+                source=source,
+                versions=VERSIONS,
+            )
+            ids.add(proposal.id)
+        await session.commit()
+    assert len(ids) == 1
+
+
+async def test_enqueue_recovers_when_active_row_ends_after_conflict(
+    env: Env,
+) -> None:
+    recipe_id = await _create(env)
+    existing = await _enqueue(env, recipe_id)
+    async with env.sessions() as session:
+        await lock_recipe_for_source_change(session, recipe_id)
+        source = await sync_recipe_source_binding(session, recipe_id)
+        assert source is not None
+        real_execute = session.execute
+        failed = False
+
+        async def execute(statement: Any, *args: Any, **kwargs: Any) -> Any:
+            nonlocal failed
+            result = await real_execute(statement, *args, **kwargs)
+            if not failed and getattr(statement, "is_insert", False):
+                failed = True
+                async with env.sessions() as worker:
+                    row = await worker.get_one(StepAnnotationProposal, existing.id)
+                    row.processing_status = "failed"
+                    await worker.commit()
+            return result
+
+        with patch.object(session, "execute", execute):
+            proposal = await enqueue_pending_proposal(
+                session,
+                user_id=env.user.id,
+                recipe_id=recipe_id,
+                source=source,
+                versions=VERSIONS,
+            )
+        await session.commit()
+    assert proposal.id != existing.id
+    assert proposal.processing_status == "queued"
+
+
+async def test_ingredient_conflict_keeps_earlier_changes(env: Env) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as editor, env.sessions() as other:
+        await lock_recipe_for_source_change(editor, recipe_id)
+        recipe = await editor.get_one(Recipe, recipe_id)
+        recipe.name = "Saffron rice"
+        await editor.flush()
+        other.add(
+            Ingredient(id=uuid4(), user_id=env.user.id, ingredient_name="saffron")
+        )
+        await other.flush()
+        create = asyncio.create_task(
+            _get_or_create_ingredient(editor, "saffron", env.user.id)
+        )
+        await asyncio.sleep(0.2)
+        assert not create.done()
+        await other.commit()
+        ingredient = await asyncio.wait_for(create, timeout=5)
+        assert recipe.id == recipe_id
+        await editor.commit()
+
+    async with env.sessions() as session:
+        assert (await session.get_one(Recipe, recipe_id)).name == "Saffron rice"
+        assert ingredient.user_id == env.user.id

@@ -46,6 +46,7 @@ from models.recipes_names import Recipe
 from models.step_annotation_proposals import (
     ACTIVE_PROCESSING_STATUSES,
     ACTIVE_PROPOSAL_INDEX_COLUMNS,
+    ACTIVE_PROPOSAL_INDEX_PREDICATE,
     ACTIVE_PROPOSAL_INDEX_WHERE,
     PROCESSING_CANCELLED,
     PROCESSING_COMPLETED,
@@ -57,6 +58,8 @@ from models.step_annotation_proposals import (
 
 
 logger = logging.getLogger(__name__)
+
+_ENQUEUE_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -79,9 +82,13 @@ class CompletionOutcome(enum.StrEnum):
 
 @dataclass(frozen=True)
 class CurrentProposals:
-    """The proposals of a recipe that match its live source."""
+    """The proposals of a recipe that match its live source.
 
-    source: CurrentSource
+    ``source`` is ``None`` when the saved source can't be snapshotted, for
+    example a legacy infinite quantity. No proposal is current then.
+    """
+
+    source: CurrentSource | None
     approved: StepAnnotationProposal | None
     latest: StepAnnotationProposal | None
 
@@ -165,10 +172,28 @@ async def enqueue_pending_proposal(
     Inserts a queued row unless one already exists, so concurrent callers never
     create duplicates. Precondition: the caller holds the recipe lock and
     ``source`` came from :func:`sync_recipe_source_binding` in this
-    transaction, so the active row can't disappear before it's read back.
+    transaction. A worker can still fail or finish the existing active row
+    without the recipe lock, so the insert is retried when that happens.
     """
+    for _ in range(_ENQUEUE_ATTEMPTS):
+        proposal = await _insert_or_get_active(
+            db, user_id=user_id, recipe_id=recipe_id, source=source, versions=versions
+        )
+        if proposal is not None:
+            return proposal
+    raise RuntimeError(f"Couldn't enqueue a proposal for recipe {recipe_id}")
+
+
+async def _insert_or_get_active(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    recipe_id: uuid.UUID,
+    source: CurrentSource,
+    versions: ProposalVersions,
+) -> StepAnnotationProposal | None:
     now = datetime.now(UTC)
-    await db.execute(
+    inserted = await db.execute(
         pg_insert(StepAnnotationProposal)
         .values(
             id=uuid.uuid4(),
@@ -185,9 +210,13 @@ async def enqueue_pending_proposal(
         )
         .on_conflict_do_nothing(
             index_elements=list(ACTIVE_PROPOSAL_INDEX_COLUMNS),
-            index_where=ACTIVE_PROPOSAL_INDEX_WHERE,
+            index_where=ACTIVE_PROPOSAL_INDEX_PREDICATE,
         )
+        .returning(StepAnnotationProposal.id)
     )
+    inserted_id = inserted.scalar_one_or_none()
+    if inserted_id is not None:
+        return await db.get_one(StepAnnotationProposal, inserted_id)
     result = await db.execute(
         select(StepAnnotationProposal).where(
             StepAnnotationProposal.recipe_id == recipe_id,
@@ -199,7 +228,7 @@ async def enqueue_pending_proposal(
             ACTIVE_PROPOSAL_INDEX_WHERE,
         )
     )
-    return result.scalar_one()
+    return result.scalar_one_or_none()
 
 
 async def complete_proposal_if_current(
@@ -278,14 +307,18 @@ async def get_current_proposals(
 
     Returns ``None`` when the recipe doesn't exist or isn't owned by
     ``user_id``. Only rows bound to the live fingerprint and not superseded are
-    returned. Take the recipe lock first when the result guards a write.
+    returned. When the saved source can't be snapshotted, no row is current.
+    Take the recipe lock first when the result guards a write.
     """
     owner_id = (
         await db.execute(select(Recipe.user_id).where(Recipe.id == recipe_id))
     ).scalar_one_or_none()
     if owner_id != user_id:
         return None
-    source = await load_current_source(db, recipe_id)
+    try:
+        source = await load_current_source(db, recipe_id)
+    except ValueError:
+        return CurrentProposals(source=None, approved=None, latest=None)
     if source is None:
         return None
 

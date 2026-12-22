@@ -81,8 +81,12 @@ def format_quantity(value: Decimal | float | int | None) -> str | None:
         raise ValueError("Quantity must be finite")
     if _is_float_expansion(number):
         number = Decimal(str(float(number)))
-    text = format(number.normalize(), "f")
-    return "0" if text == "-0" else text
+    # Strip zeros from the exact fixed-point text. ``normalize()`` would round
+    # to the context precision and merge distinct long values.
+    text = format(number, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
 
 
 def _normalize_prep(prep: Any) -> dict[str, str | None] | None:

@@ -11,7 +11,7 @@ Each proposal stores the exact source snapshot the model saw, and a fingerprint 
 * **Snapshot.** `build_source_snapshot` produces the v1 contract shape: servings, the ordered ingredient list (`i1..iN`), and the ordered steps (`s1..sN`). Each ingredient carries its name, quantity, unit, prep, optional flag, and note. The snapshot never includes association row ids, so a save that replaces ingredient rows with identical content keeps the same fingerprint.
 * **Ingredient order.** `recipe_ingredients.position` stores the saved list order. The recipe API, the snapshot, and the `i1..iN` refs all follow it.
 * **Quantities.** Quantities are written as exact decimal strings with no exponent and no trailing zeros, so `0.750` and `0.75` match. Request floats are stored through `str()`, so `0.1` stays `0.1` and doesn't become its binary expansion. Rows saved earlier that hold a float's binary expansion are written as that float. Requests reject infinite or NaN quantities.
-* **Unrepresentable sources.** If a legacy row holds a quantity that can't be written, such as `Infinity`, the save still succeeds. Every current proposal for the recipe is superseded, and a warning is logged.
+* **Unrepresentable sources.** If a legacy row holds a quantity that can't be written, such as `Infinity`, the save still succeeds. Every current proposal for the recipe is superseded, and a warning is logged. `get_current_proposals` then returns a result with `source` set to `None` and no current rows.
 * **Fingerprint.** `fingerprint_source_snapshot` hashes a domain-separated, canonical JSON encoding with SHA-256. It deliberately differs from the plain `snapshot_sha256` integrity hash in the contract examples.
 
 A proposal is **current** when `superseded_at` is null and its fingerprint equals the recipe's live fingerprint. Supersession is permanent. If the owner restores the old content, the old row stays superseded, and a new proposal has to be generated.
@@ -39,7 +39,7 @@ Two partial unique indexes enforce the invariants:
 
 Every transaction that changes a recipe's source, completes a proposal, or changes its review state takes the recipe row lock first (`lock_recipe_for_source_change`), then any proposal rows. One lock order means an edit and a completion serialize instead of deadlocking, and each sees the other's committed result.
 
-* **Recipe update.** `update_recipe` takes the recipe lock before it changes anything, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. The embedding refresh runs inside this transaction, so the lock is held across that provider call.
+* **Recipe update.** `update_recipe` loads the recipe with `FOR UPDATE`, so it takes the lock before it changes anything and applies the edit to the latest committed state, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. The embedding refresh runs inside this transaction, so the lock is held across that provider call.
 * **Recipe create.** `create_recipe` binds without the lock, because no other transaction can see the new row until commit.
 * **Recipe delete.** `delete_recipe` locks the recipe row before deleting it.
 
@@ -54,7 +54,7 @@ Claims, retries, failure marking, and the retention purge touch only proposal ro
 ### Enqueue (#713)
 
 1. In the locked save transaction, `sync_recipe_source_binding` returns the live `CurrentSource`.
-2. Call `enqueue_pending_proposal` with that source and the current `ProposalVersions`. It inserts with `ON CONFLICT DO NOTHING` against the active index, so concurrent saves return the same row.
+2. Call `enqueue_pending_proposal` with that source and the current `ProposalVersions`. It inserts with `ON CONFLICT DO NOTHING` against the active index, so concurrent saves return the same row. If a worker fails or finishes that row before it's read back, the insert is retried.
 3. Extend the shared `_bind_saved_recipe_source` helper in `api/v1/recipes.py` rather than adding a second save hook.
 
 ### Claim and Completion (#712)
@@ -72,7 +72,7 @@ Retry budgets, lease length, and reclaiming expired leases belong to #712. The `
 
 ### Review and Approval (#711)
 
-1. Take the recipe lock, then call `get_current_proposals` with the caller's user id. It returns `None` for recipes the caller doesn't own, and otherwise returns the current approved row and the latest current row.
+1. Take the recipe lock, then call `get_current_proposals` with the caller's user id. It returns `None` for recipes the caller doesn't own, and otherwise returns the current approved row and the latest current row. When the saved source can't be snapshotted, `source` is `None` and both rows are `None`.
 2. Only approve a `completed` row that's still current.
 3. In the same locked transaction, supersede the prior current approval before setting the new row to `approved`. `uq_step_annotation_proposals_current_approval` rejects a second current approval, so skipping this step fails at commit.
 4. Rejection sets `review_status = 'rejected'` and leaves the row available as history.

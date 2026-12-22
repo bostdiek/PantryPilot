@@ -19,10 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from crud.step_annotation_proposals import (
-    lock_recipe_for_source_change,
-    sync_recipe_source_binding,
-)
+from crud.step_annotation_proposals import sync_recipe_source_binding
 from dependencies.auth import (
     check_resource_access,
     check_resource_write_access,
@@ -427,16 +424,16 @@ async def _get_or_create_ingredient(
 
     if not ingredient:
         try:
-            # Try to create new ingredient
-            ingredient = Ingredient(
-                id=uuid.uuid4(), user_id=user_id, ingredient_name=name
-            )
-            db.add(ingredient)
-            await db.flush()
+            # A savepoint keeps a concurrent-duplicate conflict from rolling
+            # back the caller's earlier changes and the recipe lock.
+            async with db.begin_nested():
+                ingredient = Ingredient(
+                    id=uuid.uuid4(), user_id=user_id, ingredient_name=name
+                )
+                db.add(ingredient)
+                await db.flush()
         except IntegrityError:
             # Another process created the same ingredient concurrently
-            # Rollback and retry the lookup
-            await db.rollback()
             result = await db.execute(stmt)
             ingredient = result.scalars().first()
             if not ingredient:
@@ -745,7 +742,9 @@ async def update_recipe(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ApiResponse[RecipeOut]:
-    # Load existing recipe with ingredients
+    # Lock the recipe while loading it, so this edit, deletion, and proposal
+    # completion take the recipe lock first, and the edit applies to the
+    # latest committed state.
     stmt = (
         select(Recipe)
         .where(Recipe.id == recipe_id)
@@ -754,6 +753,7 @@ async def update_recipe(
                 RecipeIngredient.ingredient
             )
         )
+        .with_for_update(of=Recipe)
     )
     result = await db.execute(stmt)
     recipe = result.scalars().first()
@@ -767,10 +767,6 @@ async def update_recipe(
     )
 
     try:
-        # Lock before touching the source so this edit, deletion, and proposal
-        # completion all take the recipe lock first and can't deadlock.
-        await lock_recipe_for_source_change(db, recipe.id)
-
         # Apply scalar updates
         _apply_scalar_updates(recipe, recipe_data)
 
@@ -802,9 +798,6 @@ async def update_recipe(
                 )
                 # Continue without embedding update
 
-        # Re-take the lock in case an ingredient conflict rolled back the
-        # transaction, then bind proposals to the source being committed.
-        await lock_recipe_for_source_change(db, recipe.id)
         await _bind_saved_recipe_source(db, recipe.id)
 
         await db.commit()
