@@ -413,9 +413,7 @@ def test_undecodable_output_is_a_malformed_json_rejection(raw: str | bytes) -> N
     [
         '{"steps":[],"warnings":["missing_steps"],"warnings":[]}',
         '{"steps":[],"warnings":NaN}',
-        json.dumps(_valid("01")["output"]).replace(
-            '"warnings": []', '"warnings": [], "warnings": []', 1
-        ),
+        '{"steps":[{"step_ref":"s1","step_ref":"s1"}],"warnings":[]}',
         json.dumps(_valid("01")["output"])[:-1] + ',"warnings":[]}',
     ],
     ids=[
