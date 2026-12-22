@@ -351,66 +351,6 @@ def test_owner_reviewed_policy_cases(
     ] == visible
 
 
-FRACTION_WORDS = {
-    "half": Fraction(1, 2),
-    "a third": Fraction(1, 3),
-    "a quarter": Fraction(1, 4),
-    "two thirds": Fraction(2, 3),
-    "three quarters": Fraction(3, 4),
-}
-SPLIT_COUNTS = {"two": 2, "three": 3, "four": 4}
-SPLIT_COUNT = r"(two|three|four|[2-9])"
-# Cues that a step uses part of the list amount, so `total` can't be its basis.
-PARTIAL_CUE = re.compile(
-    r"\d|\b(?:half|third|quarter|thirds|quarters|portions?|remaining|rest)\b"
-)
-
-
-REMAINDER_CUE = re.compile(r"\b(?:remaining|rest)\b")
-NUMBER = r"\d+ \d+/\d+|\d+/\d+|\d+(?:\.\d+)?"
-
-
-def _stated_amounts(
-    quotes: list[str], unit: str | None, name: str
-) -> list[Fraction] | None:
-    """Amounts the quotes state in the listed unit, or as a count before the name
-    when the ingredient has no unit. A signed amount isn't an operand: None."""
-    target = rf"{re.escape(unit)}s?" if unit else re.escape(name)
-    pattern = re.compile(rf"(?<![\w/.])(-?)({NUMBER})\s+{target}\b")
-    amounts: list[Fraction] = []
-    for quote in quotes:
-        for sign, number in pattern.findall(quote):
-            if sign:
-                return None
-            amounts.append(sum((Fraction(n) for n in number.split()), Fraction(0)))
-    return amounts
-
-
-def _proportion_of(quote: str, name: str) -> set[Fraction]:
-    """Fractions the quote states as a proportion of this ingredient."""
-    words = "|".join([*FRACTION_WORDS, r"\d+/\d+"])
-    pattern = rf"\b({words})\s+(?:of\s+)?(?:the\s+)?{re.escape(name)}\b"
-    return {
-        FRACTION_WORDS.get(m.group(1)) or Fraction(m.group(1))
-        for m in re.finditer(pattern, quote)
-    }
-
-
-def _amount_error(item: dict[str, Any], name: str, first: bool) -> str | None:
-    """Only a first `explicit` item may state an amount, and it must equal its
-    quantity. `stated` is true exactly when the evidence states an amount."""
-    quotes = [e["quote"] for e in item["evidence"]]
-    amounts = _stated_amounts(quotes, item["unit"], name)
-    if amounts is None:
-        return "grounding"
-    if item["stated"] != bool(amounts):
-        return "stated"
-    explicit = first and item["provenance"]["basis"] == "explicit"
-    if not explicit:
-        return "grounding" if amounts else None
-    return None if sum(amounts) == Fraction(item["quantity"]) else "grounding"
-
-
 def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
     """Match each quote to the earliest occurrence the item hasn't used yet."""
     starts: list[int] = []
@@ -424,56 +364,24 @@ def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
     return starts
 
 
-def _provenance_error(
-    item: dict[str, Any],
-    texts_so_far: list[str],
-    name: str,
-    recorded: list[tuple[str, str]],
-) -> str | None:
+def _remainder_error(item: dict[str, Any], recorded: list[tuple[str, str]]) -> bool:
+    """A remainder subtracts every earlier portion of its ingredient exactly once."""
     prov = item["provenance"]
-    quotes = [e["quote"] for e in item["evidence"]]
-    if prov["basis"] == "total" and any(PARTIAL_CUE.search(q) for q in quotes):
-        return "grounding"
-    if prov["basis"] == "fraction":
-        stated = set().union(*(_proportion_of(q, name) for q in quotes))
-        if Fraction(prov["fraction"]) not in stated:
-            return "grounding"
-    if prov["basis"] == "equal_split":
-        # The split phrase must name this ingredient, not another one nearby.
-        split = re.compile(
-            rf"\b{re.escape(name)} into {SPLIT_COUNT} equal (?:portions|parts)\b"
-        )
-        counts = {
-            SPLIT_COUNTS.get(m.group(1)) or int(m.group(1))
-            for t in texts_so_far
-            for m in split.finditer(t)
-        }
-        if Fraction(prov["fraction"]) not in {Fraction(1, c) for c in counts}:
-            return "grounding"
-    if prov["basis"] == "remainder":
-        if not any(REMAINDER_CUE.search(q) for q in quotes):
-            return "grounding"
-        earlier = list(
-            dict.fromkeys(p for r, p in recorded if r == item["ingredient_ref"])
-        )
-        if prov["after_portions"] != earlier:
-            return "remainder_dependencies"
-    return None
+    if prov["basis"] != "remainder":
+        return False
+    earlier = [p for r, p in recorded if r == item["ingredient_ref"]]
+    return bool(prov["after_portions"] != list(dict.fromkeys(earlier)))
 
 
 def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
-    """Reference checks for the evidence, grounding, remainder, portion, stated,
-    and state rules. Grounding and remainder checks apply where a portion first
-    appears."""
+    """Reference checks for the evidence, remainder, portion, and state rules.
+    They check structure only; reading the step text is the model's job."""
     texts = [s["text"] for s in case.snapshot["steps"]]
-    names = {i["ref"]: i["name"] for i in case.snapshot["ingredients"]}
     errors: dict[str, list[str]] = {
         "evidence": [],
-        "grounding": [],
         "remainder_dependencies": [],
         "state": [],
         "portion": [],
-        "stated": [],
     }
     recorded: list[tuple[str, str]] = []
     declared: dict[str, dict[str, Any]] = {}
@@ -487,9 +395,6 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
             ref, pid = item["ingredient_ref"], item["portion_id"]
             if _occurrences(texts[n], [e["quote"] for e in item["evidence"]]) is None:
                 errors["evidence"].append(pid)
-            amount = _amount_error(item, names[ref], pid not in declared)
-            if amount:
-                errors[amount].append(pid)
             definition = {
                 k: item[k] for k in ("ingredient_ref", "quantity", "unit", "provenance")
             }
@@ -497,25 +402,11 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
                 if declared[pid] != definition:
                     errors["portion"].append(pid)
                 continue
-            rule = _provenance_error(item, texts[: n + 1], names[ref], recorded)
-            if rule:
-                errors[rule].append(pid)
+            if _remainder_error(item, recorded):
+                errors["remainder_dependencies"].append(pid)
             declared[pid] = definition
             recorded.append((ref, pid))
     return errors
-
-
-def test_a_signed_step_amount_is_not_an_operand() -> None:
-    item = {
-        "stated": True,
-        "unit": "cup",
-        "quantity": "1",
-        "provenance": {"basis": "explicit", "fraction": None, "after_portions": []},
-        "evidence": [{"quote": "-1 cup sugar"}],
-    }
-    assert _amount_error(item, "sugar", first=True) == "grounding"
-    item["evidence"] = [{"quote": "1 cup sugar"}]
-    assert _amount_error(item, "sugar", first=True) is None
 
 
 OUTPUTS = _load(OUTPUTS_PATH)
@@ -573,11 +464,9 @@ def test_invalid_model_output_fails_only_where_labelled(entry: dict[str, Any]) -
     assert bool(schema_errors) == (entry["violation"] == "schema"), schema_errors
     if entry["violation"] in (
         "evidence",
-        "grounding",
         "remainder_dependencies",
         "state",
         "portion",
-        "stated",
     ):
         rule_errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
         assert rule_errors[entry["violation"]], rule_errors

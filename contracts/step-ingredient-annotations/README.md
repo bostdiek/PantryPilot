@@ -104,7 +104,7 @@ The output has `steps` and an output-level `warnings` list, which only ever hold
 * `provenance`: `basis` (`total`, `explicit`, `fraction`, `equal_split`, or `remainder`), `fraction`, and `after_portions`
 * `evidence`: verbatim quotes from the step
 
-The model's numbers are claims. The application trusts none of them until it has re-derived each one from the snapshot.
+The model reads the recipe: it decides which ingredients a step uses, whether the step states an amount, and whether the step takes the whole amount, a fraction, an equal split, or the rest. The application doesn't second-guess that reading. It checks that the output is well formed and that every number follows exactly from the listed amounts and the stated provenance.
 
 ### Validation
 
@@ -115,32 +115,23 @@ The validator (#709) applies these checks. A schema failure, a step list that do
 3. Each `unit` equals the listed unit.
 4. Each `quantity` equals the amount derived from its provenance, using exact rationals:
    * `total`: the listed quantity
-   * `explicit`: the sum of the amounts its evidence states in the listed unit (1/4 cup plus 1/4 cup is 1/2 cup)
+   * `explicit`: the amount the step states, as the model reads it
    * `fraction` and `equal_split`: the listed quantity times `fraction`
    * `remainder`: the listed quantity minus the portions in `after_portions`
 
-   The operands must come from the text, not only from the model:
-
-   * An amount is a non-negative number followed by the listed unit, or by the ingredient name when the ingredient has no unit ("2 eggs"). A signed amount such as "-1 cup" is not an operand. Only an `explicit` item's evidence may state an amount; a `fraction`, `equal_split`, `remainder`, or `total` quote that states one contradicts its basis.
-   * A `total` basis is invalid when its evidence states an amount, a fraction, a split, or a remainder (a number, `half`, `portion`, `remaining`, `rest`). "Chop half the onion" can't claim the list total.
-   * A `fraction` basis needs an evidence quote that states that fraction as a proportion of the same ingredient: a number (`1/3`) or a recognized word (`half`, `a third`, `a quarter`, `two thirds`, `three quarters`), then an optional `of` and `the`, then the ingredient name. "Half the sugar" grounds a sugar fraction. "1/4 cup sugar" is an amount, not a fraction, and "half the sugar and all of the flour" doesn't ground a flour fraction.
-   * An `equal_split` basis needs the same step or an earlier step to split that ingredient into N equal portions, and `fraction` must be 1/N. The split phrase must name the ingredient: "split the flour into two equal portions" grounds flour, not the sugar added in the same step.
-   * A `remainder` needs an evidence quote that asks for the rest (`remaining` or `rest`). It lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, including portions recorded on withheld steps, and nothing else. Cycles are invalid.
-
-   These checks apply where a portion first appears. A later item for the same portion, such as "the melted butter" after "melt half the butter", repeats the portion's ingredient, quantity, unit, and provenance; its evidence only needs to show the use, and it must not state an amount. A quote that states an amount is a new allocation and needs its own portion, so two separate 1/4 cup additions can't share one portion and be counted once. An operand the validator can't find in the text withholds the step.
+   A `remainder` lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, in order, including portions recorded on withheld steps, and nothing else. Cycles are invalid. A later item for an existing portion, such as "the melted butter" after "melt half the butter", repeats that portion's ingredient, quantity, unit, and provenance.
 5. A `portion_id` refers to one ingredient, quantity, unit, and provenance everywhere it appears, and appears at most once per step.
 6. Allocations are checked in step order (policy rule 6).
-7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`. An item is `stated` exactly when its evidence states an amount (rule 4), so the model can't mark a stated amount as unstated and show a second reminder beside it.
-8. A reminder whose evidence names neither its ingredient nor a portion or group the recipe defines, such as "one portion" after "split the sugar into two equal portions", is an inferred group. It needs `inferred_group` (policy rule 5).
+7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has only stated items. Withholding warnings force `withheld`.
+8. When the model ties a reminder to an ingredient through a group the recipe never defines, such as "the dry ingredients" with no list of them, it adds `inferred_group` (policy rule 5). That is the model's reading; the validator applies the warning's effect but doesn't re-detect it.
 
 Visible rows are the unstated items on `add` steps that pass every check.
 
 ### Trust boundary
 
-These checks are lexical. They tie every number, fraction, split, and remainder to quoted step text, but they don't parse sentences, so an output that passes can still misread a step in a way the text patterns don't catch. When a pattern is unsure, the step is withheld rather than shown. Three things cover what the lexical checks can't:
+Interpretation belongs to the model. The validator doesn't parse step text or match wording patterns, so it can't tell whether "half the sugar" was read as a fraction or as the whole amount. It only rejects outputs that are malformed, quote text the step doesn't contain, or don't add up. Two things cover reading accuracy:
 
-* The validator (#709) owns any deeper checks. New edge cases of the same kind become validator rules and fixtures there. They change this contract only when they change the output shape or the policy.
-* Generation (#711) measures accuracy against the reviewed cases.
+* Generation (#711) measures the model against the reviewed cases, which spell out the intended reading of fractions, splits, remainders, stated amounts, and reused portions.
 * Owner review of the whole recipe remains the final check before reminders are trusted.
 
 ### Rejected candidate

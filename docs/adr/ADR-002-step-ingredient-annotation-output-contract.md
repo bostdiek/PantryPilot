@@ -42,7 +42,7 @@ Adopt Candidate A as the model output for version 1.0.0. The contract consists o
 * **Resolved result.** Portions, reminders, step states (`add`, `already_present`, `withheld`, `none`), and visible rows. `examples/v1.json` records it for each case.
 * **Policy and validation.** The rules in the contract README, including a warning vocabulary that separates withholding warnings from informational ones.
 
-The application treats every model number as a claim. It shows a number only after re-deriving it from the snapshot and the stated provenance, and after confirming that each fraction, split, and remainder operand comes from the recipe text rather than from the model alone.
+The application treats every model number as a claim. It shows a number only after re-deriving it from the snapshot and the stated provenance, and after the structural, evidence, and allocation checks pass. Reading the recipe text is the model's job; the validator doesn't parse it.
 
 Candidate B is rejected. Its schema is kept with the probe record.
 
@@ -51,9 +51,9 @@ Candidate B is rejected. Its schema is kept with the probe record.
 * **Easier**
   * Every visible number traces to a provenance rule the validator can recompute exactly. Arithmetic errors withhold a step instead of showing a wrong amount.
   * The output is close to what is displayed, so prompts, review screens, and tests can be read directly.
-  * #709 starts from 34 valid outputs and 24 labelled invalid ones in `examples/v1-outputs.json`.
+  * #709 starts from 34 valid outputs and 16 labelled invalid ones in `examples/v1-outputs.json`.
 * **Harder or still open**
-  * The grounding checks are lexical, not a sentence parser. The contract README's trust boundary sends further edge cases of that kind to the validator (#709).
+  * The validator checks arithmetic, not reading. A model can misread a step (for example, treat "half the sugar" as the whole amount) and still pass. Measurement in #711 against the reviewed cases and owner review are the mitigation.
   * Arithmetic checks can't judge meaning. A model can pick the wrong ingredients for a group with internally consistent numbers. The `inferred_group` warning, together with owner approval of the whole recipe, is the mitigation.
   * The evidence is one sample per candidate, on short synthetic cases, through a harness without provider-enforced structured output. Generation (#711) must measure again with the production prompt and strict mode. It must also confirm provider support for `pattern`, `minLength`, and `minItems`, or enforce them only in the validator.
   * The development set is only partly owner-reviewed (9 of 30). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
