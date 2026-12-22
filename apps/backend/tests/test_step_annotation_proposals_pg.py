@@ -661,6 +661,43 @@ async def test_update_applies_to_state_committed_while_waiting(env: Env) -> None
         assert (await session.get_one(Recipe, recipe_id)).name == original
 
 
+@pytest.mark.parametrize(
+    "second_edit",
+    [
+        {"instructions": ["Whisk everything.", "Cook the batter."]},
+        {"instructions": ["Whisk the flour and milk. Cook the batter."]},
+    ],
+    ids=["instructions-only", "same-joined-text"],
+)
+async def test_embedding_refresh_follows_an_edit_that_makes_it_stale(
+    env: Env, second_edit: dict[str, Any]
+) -> None:
+    recipe_id = await _create(env)
+    calls = 0
+    embedding_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def embedding(recipe: Recipe) -> tuple[str, list[float], str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            embedding_started.set()
+            await release.wait()
+        return repr(recipe.instructions), [0.0] * 768, "test-model"
+
+    with patch("api.v1.recipes.generate_recipe_embedding", embedding):
+        first = asyncio.create_task(_update(env, recipe_id, title="Renamed"))
+        await asyncio.wait_for(embedding_started.wait(), timeout=5)
+        await _update(env, recipe_id, **second_edit)
+        release.set()
+        await asyncio.wait_for(first, timeout=5)
+
+    assert calls == 2
+    async with env.sessions() as session:
+        recipe = await session.get_one(Recipe, recipe_id)
+        assert recipe.search_context == repr(second_edit["instructions"])
+
+
 async def test_current_proposals_wait_for_an_inflight_edit(env: Env) -> None:
     recipe_id = await _create(env)
     await _enqueue(env, recipe_id)

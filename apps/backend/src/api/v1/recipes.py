@@ -43,10 +43,7 @@ from schemas.recipes import (
     RecipeUpdate,
 )
 from services.deduplication_service import check_recipe_duplicate
-from services.embedding_service import (
-    generate_recipe_embedding,
-    generate_recipe_text,
-)
+from services.embedding_service import generate_recipe_embedding
 
 
 logger = logging.getLogger(__name__)
@@ -769,6 +766,7 @@ async def update_recipe(
         forbidden_message="Not allowed to modify this recipe",
     )
 
+    previous_inputs = _embedding_inputs(recipe)
     try:
         # Apply scalar updates
         _apply_scalar_updates(recipe, recipe_data)
@@ -788,15 +786,9 @@ async def update_recipe(
         ingredients = list(recipe.recipeingredients or [])
         recipe_response = _recipe_to_response(recipe, ingredients)
 
-        # Regenerate embeddings on significant updates
-        # (name, description, or ingredients)
-        if any(
-            [
-                recipe_data.title is not None,
-                recipe_data.description is not None,
-                recipe_data.ingredients is not None,
-            ]
-        ):
+        # Regenerate the embedding whenever its inputs changed, including when
+        # this edit makes a concurrent refresh stale.
+        if _embedding_inputs(recipe) != previous_inputs:
             await _refresh_recipe_embedding(db, recipe)
 
         return ApiResponse(
@@ -817,15 +809,33 @@ async def update_recipe(
         ) from e
 
 
+def _embedding_inputs(recipe: Recipe) -> tuple[Any, ...]:
+    """Return every recipe field the embedding text and context are built from."""
+    return (
+        recipe.name,
+        recipe.description,
+        recipe.ethnicity,
+        recipe.course_type,
+        recipe.difficulty,
+        recipe.prep_time_minutes,
+        recipe.cook_time_minutes,
+        tuple(recipe.instructions or ()),
+        tuple(
+            ri.ingredient.ingredient_name if ri.ingredient else None
+            for ri in recipe.recipeingredients or ()
+        ),
+    )
+
+
 async def _refresh_recipe_embedding(db: AsyncSession, recipe: Recipe) -> None:
     """Regenerate a saved recipe's embedding without holding its lock.
 
     The provider call runs outside any transaction. The result is written only
-    if the recipe text it was built from is still current, so a slower refresh
-    never overwrites the embedding of a newer edit. Failures are logged.
+    if the recipe inputs it was built from are still current, so a slower
+    refresh never overwrites the embedding of a newer edit. Failures are logged.
     """
     recipe_id = recipe.id
-    expected_text = generate_recipe_text(recipe)
+    expected_inputs = _embedding_inputs(recipe)
     await db.commit()
     try:
         context, embedding, model_name = await generate_recipe_embedding(recipe)
@@ -846,7 +856,7 @@ async def _refresh_recipe_embedding(db: AsyncSession, recipe: Recipe) -> None:
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
-        if current is None or generate_recipe_text(current) != expected_text:
+        if current is None or _embedding_inputs(current) != expected_inputs:
             await db.rollback()
             return
         now = datetime.now(UTC)

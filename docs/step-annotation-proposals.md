@@ -39,7 +39,7 @@ Two partial unique indexes enforce the invariants:
 
 Every transaction that changes a recipe's source, completes a proposal, or changes its review state takes the recipe row lock first (`lock_recipe_for_source_change`), then any proposal rows. One lock order means an edit and a completion serialize instead of deadlocking, and each sees the other's committed result.
 
-* **Recipe update.** `update_recipe` loads the recipe with `FOR UPDATE`, so it takes the lock before it changes anything and applies the edit to the latest committed state, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. The embedding refresh runs after commit, outside any transaction. It's stored only if the recipe text it was built from is still current, so no lock is held across the provider call.
+* **Recipe update.** `update_recipe` loads the recipe with `FOR UPDATE`, so it takes the lock before it changes anything and applies the edit to the latest committed state, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. The embedding refresh runs after commit, outside any transaction. It's stored only if the recipe inputs it was built from are still current, so no lock is held across the provider call.
 * **Recipe create.** `create_recipe` binds without the lock, because no other transaction can see the new row until commit.
 * **Recipe delete.** `delete_recipe` locks the recipe row before deleting it.
 
