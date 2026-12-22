@@ -43,7 +43,10 @@ from schemas.recipes import (
     RecipeUpdate,
 )
 from services.deduplication_service import check_recipe_duplicate
-from services.embedding_service import generate_recipe_embedding
+from services.embedding_service import (
+    generate_recipe_embedding,
+    generate_recipe_text,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -776,6 +779,15 @@ async def update_recipe(
                 db, recipe, recipe_data.ingredients, current_user.id
             )
 
+        await _bind_saved_recipe_source(db, recipe.id)
+
+        await db.commit()
+        await db.refresh(recipe)
+
+        # Re-fetch ingredients relationships
+        ingredients = list(recipe.recipeingredients or [])
+        recipe_response = _recipe_to_response(recipe, ingredients)
+
         # Regenerate embeddings on significant updates
         # (name, description, or ingredients)
         if any(
@@ -785,27 +797,8 @@ async def update_recipe(
                 recipe_data.ingredients is not None,
             ]
         ):
-            try:
-                context, embedding, model_name = await generate_recipe_embedding(recipe)
-                recipe.search_context = context
-                recipe.search_context_generated_at = datetime.now(UTC)
-                recipe.embedding = embedding
-                recipe.embedding_model = model_name
-                recipe.embedding_generated_at = datetime.now(UTC)
-            except Exception as e:
-                logger.warning(
-                    f"Failed to regenerate embedding for recipe {recipe.id}: {e}"
-                )
-                # Continue without embedding update
+            await _refresh_recipe_embedding(db, recipe)
 
-        await _bind_saved_recipe_source(db, recipe.id)
-
-        await db.commit()
-        await db.refresh(recipe)
-
-        # Re-fetch ingredients relationships
-        ingredients = list(recipe.recipeingredients or [])
-        recipe_response = _recipe_to_response(recipe, ingredients)
         return ApiResponse(
             success=True, data=recipe_response, message="Recipe updated successfully"
         )
@@ -822,6 +815,50 @@ async def update_recipe(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e),
         ) from e
+
+
+async def _refresh_recipe_embedding(db: AsyncSession, recipe: Recipe) -> None:
+    """Regenerate a saved recipe's embedding without holding its lock.
+
+    The provider call runs outside any transaction. The result is written only
+    if the recipe text it was built from is still current, so a slower refresh
+    never overwrites the embedding of a newer edit. Failures are logged.
+    """
+    recipe_id = recipe.id
+    expected_text = generate_recipe_text(recipe)
+    await db.commit()
+    try:
+        context, embedding, model_name = await generate_recipe_embedding(recipe)
+    except Exception as e:
+        logger.warning(f"Failed to regenerate embedding for recipe {recipe_id}: {e}")
+        return
+    try:
+        current = (
+            await db.execute(
+                select(Recipe)
+                .where(Recipe.id == recipe_id)
+                .options(
+                    selectinload(Recipe.recipeingredients).selectinload(
+                        RecipeIngredient.ingredient
+                    )
+                )
+                .with_for_update(of=Recipe)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+        if current is None or generate_recipe_text(current) != expected_text:
+            await db.rollback()
+            return
+        now = datetime.now(UTC)
+        current.search_context = context
+        current.search_context_generated_at = now
+        current.embedding = embedding
+        current.embedding_model = model_name
+        current.embedding_generated_at = now
+        await db.commit()
+    except Exception as e:
+        await db.rollback()
+        logger.warning(f"Failed to store embedding for recipe {recipe_id}: {e}")
 
 
 @router.delete(

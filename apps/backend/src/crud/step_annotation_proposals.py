@@ -308,10 +308,15 @@ async def get_current_proposals(
     Returns ``None`` when the recipe doesn't exist or isn't owned by
     ``user_id``. Only rows bound to the live fingerprint and not superseded are
     returned. When the saved source can't be snapshotted, no row is current.
-    Take the recipe lock first when the result guards a write.
+    A shared recipe lock keeps the source and both rows from one committed
+    state. Take the exclusive recipe lock first when the result guards a write.
     """
     owner_id = (
-        await db.execute(select(Recipe.user_id).where(Recipe.id == recipe_id))
+        await db.execute(
+            select(Recipe.user_id)
+            .where(Recipe.id == recipe_id)
+            .with_for_update(read=True)
+        )
     ).scalar_one_or_none()
     if owner_id != user_id:
         return None

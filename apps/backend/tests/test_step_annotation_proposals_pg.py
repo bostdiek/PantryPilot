@@ -548,31 +548,66 @@ async def test_ingredient_order_is_persisted(env: Env) -> None:
     assert [item["name"] for item in source.snapshot["ingredients"]] == names
 
 
-async def test_update_and_delete_serialize_without_deadlock(env: Env) -> None:
+async def test_embedding_refresh_holds_no_recipe_lock(env: Env) -> None:
     recipe_id = await _create(env)
+    proposal = await _enqueue(env, recipe_id)
+    token = await _claim(env, proposal.id)
     embedding_started = asyncio.Event()
     release = asyncio.Event()
 
-    async def slow_embedding(*_args: Any) -> None:
+    async def slow_embedding(*_args: Any) -> tuple[str, list[float], str]:
         embedding_started.set()
         await release.wait()
-        raise RuntimeError("no provider in tests")
+        return "context", [0.0] * 768, "test-model"
 
     with patch("api.v1.recipes.generate_recipe_embedding", slow_embedding):
-        edit = asyncio.create_task(
-            _update(env, recipe_id, ingredients=[INGREDIENTS[0]])
-        )
+        edit = asyncio.create_task(_update(env, recipe_id, title="Renamed"))
         await asyncio.wait_for(embedding_started.wait(), timeout=5)
+        async with env.sessions() as worker:
+            outcome = await asyncio.wait_for(
+                complete_proposal_if_current(
+                    worker, proposal_id=proposal.id, claim_token=token, payload={}
+                ),
+                timeout=5,
+            )
+            await worker.commit()
+        assert outcome is CompletionOutcome.COMPLETED
         async with env.sessions() as session:
-            deletion = asyncio.create_task(delete_recipe(recipe_id, session, env.user))
-            await asyncio.sleep(0.2)
-            assert not deletion.done()
-            release.set()
-            await asyncio.wait_for(edit, timeout=5)
-            await asyncio.wait_for(deletion, timeout=5)
+            await asyncio.wait_for(
+                delete_recipe(recipe_id, session, env.user), timeout=5
+            )
+        release.set()
+        await asyncio.wait_for(edit, timeout=5)
 
     async with env.sessions() as session:
         assert await session.get(Recipe, recipe_id) is None
+
+
+async def test_embedding_refresh_skips_a_superseded_edit(env: Env) -> None:
+    recipe_id = await _create(env)
+    calls = 0
+    embedding_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def embedding(recipe: Recipe) -> tuple[str, list[float], str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            embedding_started.set()
+            await release.wait()
+        return recipe.name, [0.0] * 768, "test-model"
+
+    with patch("api.v1.recipes.generate_recipe_embedding", embedding):
+        first = asyncio.create_task(_update(env, recipe_id, title="First"))
+        await asyncio.wait_for(embedding_started.wait(), timeout=5)
+        await _update(env, recipe_id, title="Second")
+        release.set()
+        await asyncio.wait_for(first, timeout=5)
+
+    async with env.sessions() as session:
+        recipe = await session.get_one(Recipe, recipe_id)
+        assert recipe.name == "Second"
+        assert recipe.search_context == "Second"
 
 
 async def test_unrepresentable_legacy_source_supersedes_and_still_saves(
@@ -624,6 +659,30 @@ async def test_update_applies_to_state_committed_while_waiting(env: Env) -> None
 
     async with env.sessions() as session:
         assert (await session.get_one(Recipe, recipe_id)).name == original
+
+
+async def test_current_proposals_wait_for_an_inflight_edit(env: Env) -> None:
+    recipe_id = await _create(env)
+    await _enqueue(env, recipe_id)
+
+    async with env.sessions() as editor, env.sessions() as reader:
+        await lock_recipe_for_source_change(editor, recipe_id)
+        recipe = await editor.get_one(Recipe, recipe_id)
+        recipe.instructions = ["Edited while the page loaded."]
+        await editor.flush()
+        await sync_recipe_source_binding(editor, recipe_id)
+        lookup = asyncio.create_task(
+            get_current_proposals(reader, user_id=env.user.id, recipe_id=recipe_id)
+        )
+        await asyncio.sleep(0.2)
+        assert not lookup.done()
+        await editor.commit()
+        current = await asyncio.wait_for(lookup, timeout=5)
+
+    assert current is not None
+    assert current.source is not None
+    assert current.latest is None
+    assert current.approved is None
 
 
 async def test_repeated_enqueues_on_one_connection(env: Env) -> None:
