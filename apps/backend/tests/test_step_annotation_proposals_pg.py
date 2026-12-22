@@ -698,6 +698,21 @@ async def test_embedding_refresh_follows_an_edit_that_makes_it_stale(
         assert recipe.search_context == repr(second_edit["instructions"])
 
 
+async def test_resave_retries_a_failed_embedding_refresh(env: Env) -> None:
+    recipe_id = await _create(env)
+    await _update(env, recipe_id, title="Renamed")
+
+    async def embedding(recipe: Recipe) -> tuple[str, list[float], str]:
+        return recipe.name, [0.0] * 768, "test-model"
+
+    with patch("api.v1.recipes.generate_recipe_embedding", embedding):
+        await _update(env, recipe_id, title="Renamed")
+
+    async with env.sessions() as session:
+        recipe = await session.get_one(Recipe, recipe_id)
+        assert recipe.search_context == "Renamed"
+
+
 async def test_current_proposals_wait_for_an_inflight_edit(env: Env) -> None:
     recipe_id = await _create(env)
     await _enqueue(env, recipe_id)

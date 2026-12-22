@@ -786,9 +786,16 @@ async def update_recipe(
         ingredients = list(recipe.recipeingredients or [])
         recipe_response = _recipe_to_response(recipe, ingredients)
 
-        # Regenerate the embedding whenever its inputs changed, including when
-        # this edit makes a concurrent refresh stale.
-        if _embedding_inputs(recipe) != previous_inputs:
+        # Regenerate the embedding whenever its inputs changed, so an edit that
+        # makes a concurrent refresh stale replaces it. A save that sends the
+        # title, description, or ingredients also retries an earlier failure.
+        if _embedding_inputs(recipe) != previous_inputs or any(
+            [
+                recipe_data.title is not None,
+                recipe_data.description is not None,
+                recipe_data.ingredients is not None,
+            ]
+        ):
             await _refresh_recipe_embedding(db, recipe)
 
         return ApiResponse(
