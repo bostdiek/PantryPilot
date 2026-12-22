@@ -414,9 +414,11 @@ def _arithmetic_error(
     if item["unit"] != ingredient["unit"]:
         return True
     if ingredient["quantity"] is None:
+        return True
+    if item["provenance"]["basis"] == "explicit":
         return False
     expected = _derived_quantity(item, Fraction(ingredient["quantity"]), declared)
-    return expected is not None and expected != Fraction(item["quantity"])
+    return expected is None or expected != Fraction(item["quantity"])
 
 
 def _has_remainder_cycle(declared: dict[str, dict[str, Any]]) -> bool:
@@ -496,6 +498,17 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
     if _has_remainder_cycle(declared):
         errors["remainder_cycle"].append("after_portions")
     return errors
+
+
+def test_arithmetic_rejects_missing_operands() -> None:
+    item = {
+        "unit": "cup",
+        "quantity": "1/2",
+        "provenance": {"basis": "fraction", "fraction": None, "after_portions": []},
+    }
+    assert _arithmetic_error(item, {"unit": "cup", "quantity": "1"}, {})
+    item["provenance"] = {"basis": "total", "fraction": None, "after_portions": []}
+    assert _arithmetic_error(item, {"unit": "cup", "quantity": None}, {})
 
 
 def test_different_quotes_may_start_at_the_same_offset() -> None:
