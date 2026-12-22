@@ -393,20 +393,27 @@ def test_owner_reviewed_policy_cases(
     ] == visible
 
 
-def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
+def _quote_starts(text: str, quotes: list[str]) -> list[int | None]:
     """Match each quote to the earliest occurrence of that text the item hasn't
-    used yet. Different quote texts may start at the same offset."""
+    used yet, or None when none is left. Different quote texts may start at
+    the same offset."""
     used: set[tuple[str, int]] = set()
-    starts: list[int] = []
+    starts: list[int | None] = []
     for quote in quotes:
         start = text.find(quote)
         while (quote, start) in used:
             start = text.find(quote, start + 1)
         if start < 0:
-            return None
+            starts.append(None)
+            continue
         used.add((quote, start))
         starts.append(start)
     return starts
+
+
+def _occurrences(text: str, quotes: list[str]) -> list[int] | None:
+    starts = _quote_starts(text, quotes)
+    return None if None in starts else [s for s in starts if s is not None]
 
 
 RULE_LABELS = (
@@ -467,7 +474,8 @@ def _arithmetic_error(
     if ingredient["quantity"] is None or _unused_operand(item):
         return True
     if item["provenance"]["basis"] == "explicit":
-        return False
+        # An explicit amount is one the step states, so its first item is stated.
+        return not item["stated"]
     expected = _derived_quantity(item, Fraction(ingredient["quantity"]), declared)
     return expected is None or expected != Fraction(item["quantity"])
 
@@ -499,26 +507,50 @@ def _state_error(step: dict[str, Any]) -> bool:
     return False
 
 
+def _fail_portion(
+    pid: str, declared: dict[str, dict[str, Any]], failed: dict[str, str]
+) -> None:
+    """Fail a contradicted portion and every remainder declared on it so far.
+    Failures apply forward only; steps already accepted stay accepted."""
+    pending = [pid]
+    while pending:
+        current = pending.pop()
+        # A conflict is a quantity failure, so it outranks an evidence failure.
+        if failed.get(current, "evidence") == "evidence":
+            failed[current] = "portion"
+        pending.extend(
+            d
+            for d, it in declared.items()
+            if current in it["provenance"]["after_portions"]
+            and failed.get(d, "evidence") == "evidence"
+        )
+
+
 def _check_reuse(
     item: dict[str, Any],
-    first: dict[str, Any],
+    declared: dict[str, dict[str, Any]],
     failed: dict[str, str],
     errors: dict[str, list[str]],
 ) -> None:
     pid = item["portion_id"]
-    if _portion_key(first) != _portion_key(item):
+    if _portion_key(declared[pid]) != _portion_key(item):
         errors["portion"].append(pid)
-        # A conflict is a quantity failure, so it outranks an evidence failure.
-        if failed.get(pid, "evidence") == "evidence":
-            failed[pid] = "portion"
+        _fail_portion(pid, declared, failed)
     elif pid in failed:
         # Reusing a rejected portion would show the rejected amount.
         errors[failed[pid]].append(pid)
 
 
+def _inherited_failure(item: dict[str, Any], failed: dict[str, str]) -> str | None:
+    """The failure a remainder inherits: the first quantity failure among the
+    portions it subtracts, otherwise evidence if any of them failed."""
+    found = [failed[p] for p in item["provenance"]["after_portions"] if p in failed]
+    return next((f for f in found if f != "evidence"), found[0] if found else None)
+
+
 def _check_item(
     item: dict[str, Any],
-    text: str,
+    bad_evidence: bool,
     case: "Case",
     declared: dict[str, dict[str, Any]],
     recorded: list[tuple[str, str]],
@@ -527,11 +559,10 @@ def _check_item(
 ) -> None:
     ref, pid = item["ingredient_ref"], item["portion_id"]
     ingredients = {i["ref"]: i for i in case.snapshot["ingredients"]}
-    bad_evidence = _occurrences(text, [e["quote"] for e in item["evidence"]]) is None
     if bad_evidence:
         errors["evidence"].append(pid)
     if pid in declared:
-        _check_reuse(item, declared[pid], failed, errors)
+        _check_reuse(item, declared, failed, errors)
         return
     if ref not in ingredients:
         return  # reported as a reference error
@@ -541,6 +572,9 @@ def _check_item(
         failed[pid] = "remainder_dependencies"
     elif _arithmetic_error(item, ingredients[ref], declared):
         failed[pid] = "arithmetic"
+    elif dependency := _inherited_failure(item, failed):
+        # A remainder after a rejected portion would show an unsupported amount.
+        failed[pid] = dependency
     declared[pid] = item
     recorded.append((ref, pid))
     listed = ingredients[ref]["quantity"]
@@ -556,6 +590,35 @@ def _check_item(
         errors[failed[pid]].append(pid)
     elif bad_evidence:
         failed[pid] = "evidence"
+
+
+def _evidence_failures(step: dict[str, Any], text: str) -> list[bool]:
+    """Whether each item fails the evidence rule: a quote missing from the step,
+    or a quote overlapping an earlier item of the same ingredient in the step.
+    One mention gives one reminder; different ingredients may share a phrase.
+    A portion's repeat in the same step is a portion error, so it is exempt."""
+    spans: dict[str, list[tuple[int, int]]] = {}
+    seen: set[str] = set()
+    result = []
+    for item in step["items"]:
+        quotes = [e["quote"] for e in item["evidence"]]
+        starts = _quote_starts(text, quotes)
+        # Quotes that were found still claim their text, even if another
+        # quote in the same item is missing.
+        mine = [
+            (s, s + len(q))
+            for s, q in zip(starts, quotes, strict=True)
+            if s is not None
+        ]
+        prior = spans.setdefault(item["ingredient_ref"], [])
+        # A portion listed twice in a step is a portion error, not an overlap.
+        overlap = item["portion_id"] not in seen and any(
+            a < d and c < b for a, b in mine for c, d in prior
+        )
+        seen.add(item["portion_id"])
+        prior.extend(mine)
+        result.append(None in starts or overlap)
+    return result
 
 
 def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[str]]:
@@ -583,10 +646,9 @@ def _output_rule_errors(output: dict[str, Any], case: "Case") -> dict[str, list[
         pids = [i["portion_id"] for i in step["items"]]
         if len(pids) != len(set(pids)):
             errors["portion"].append(step["step_ref"])
-        for item in step["items"]:
-            _check_item(
-                item, texts[step["step_ref"]], case, declared, recorded, failed, errors
-            )
+        bad = _evidence_failures(step, texts[step["step_ref"]])
+        for item, bad_evidence in zip(step["items"], bad, strict=True):
+            _check_item(item, bad_evidence, case, declared, recorded, failed, errors)
     return errors
 
 
@@ -628,25 +690,149 @@ def test_reusing_a_rejected_portion_fails_the_same_way() -> None:
 
 
 @pytest.mark.parametrize(
-    ("fixture", "label"),
+    ("fixture", "label", "expected"),
     [
-        ("reuse-after-bad-evidence", "evidence"),
-        ("reuse-after-portion-conflict", "portion"),
+        ("reuse-after-bad-evidence", "evidence", ["p1", "p1"]),
+        # s3's remainder subtracts the conflicted p1, so it fails as well.
+        ("reuse-after-portion-conflict", "portion", ["p1", "p2", "p1"]),
+        ("fraction-mismatch", "arithmetic", ["p1", "p2"]),
     ],
 )
-def test_every_failure_propagates_to_later_reuse(fixture: str, label: str) -> None:
+def test_every_failure_propagates_to_later_uses(
+    fixture: str, label: str, expected: list[str]
+) -> None:
     entry = next(e for e in OUTPUTS["invalid"] if e["id"] == fixture)
     errors = _output_rule_errors(entry["output"], CASES_BY_ID[entry["case"]])
-    assert errors[label] == ["p1", "p1"]
+    assert errors[label] == expected
 
 
 def test_portion_conflict_outranks_an_earlier_evidence_failure() -> None:
     first = OUTPUTS["valid"][0]["output"]["steps"][0]["items"][0]
     errors: dict[str, list[str]] = {k: [] for k in RULE_LABELS}
     failed = {first["portion_id"]: "evidence"}
-    _check_reuse({**first, "quantity": "99"}, first, failed, errors)
-    _check_reuse(first, first, failed, errors)
+    declared = {first["portion_id"]: first}
+    _check_reuse({**first, "quantity": "99"}, declared, failed, errors)
+    _check_reuse(first, declared, failed, errors)
     assert errors["portion"] == [first["portion_id"]] * 2
+
+
+def _sugar_case(*texts: str) -> Case:
+    ingredient: dict[str, Any] = {"ref": "i1", "name": "sugar", "quantity": "1"}
+    ingredient |= {"unit": "cup", "prep": None, "optional": False, "note": None}
+    steps = [{"ref": f"s{n}", "text": text} for n, text in enumerate(texts, 1)]
+    snapshot = {"servings": None, "ingredients": [ingredient], "steps": steps}
+    return CASES_BY_ID["11"].model_copy(update={"snapshot": snapshot})
+
+
+def _sugar(
+    pid: str, quote: str, basis: str = "fraction", **prov: Any
+) -> dict[str, Any]:
+    quantity = prov.pop("quantity", "1/2")
+    fraction = prov.pop("fraction", "1/2" if basis == "fraction" else None)
+    return {
+        "ingredient_ref": "i1",
+        "portion_id": pid,
+        "role": "use",
+        "stated": False,
+        "quantity": quantity,
+        "unit": "cup",
+        "provenance": {
+            "basis": basis,
+            "fraction": fraction,
+            "after_portions": prov.pop("after", []),
+        },
+        "evidence": [{"quote": quote}],
+    }
+
+
+def _add_step(ref: str, *items: dict[str, Any]) -> dict[str, Any]:
+    return {"step_ref": ref, "state": "add", "warnings": [], "items": list(items)}
+
+
+def test_overlap_fails_a_later_remainder_in_the_same_step() -> None:
+    case = _sugar_case("Add a quarter of the sugar, then the rest.", "Use the rest.")
+    rest = _sugar("p3", "the rest", "remainder", after=["p1", "p2"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _add_step(
+                "s1",
+                _sugar("p1", "a quarter of the sugar", quantity="1/4", fraction="1/4"),
+                _sugar("p2", "sugar", quantity="1/4", fraction="1/4"),
+                rest,
+            ),
+            _add_step("s2", rest),
+        ],
+    }
+    errors = _output_rule_errors(output, case)
+    assert {k: v for k, v in errors.items() if v} == {"evidence": ["p2", "p3", "p3"]}
+
+
+def test_overlap_on_a_reuse_withholds_only_that_step() -> None:
+    case = _sugar_case("Add sugar.", "Add sugar.", "Add sugar.")
+    output = {
+        "warnings": [],
+        "steps": [
+            _add_step("s1", _sugar("p1", "sugar")),
+            _add_step("s2", _sugar("p2", "sugar"), _sugar("p1", "sugar")),
+            _add_step("s3", _sugar("p1", "sugar")),
+        ],
+    }
+    errors = _output_rule_errors(output, case)
+    assert {k: v for k, v in errors.items() if v} == {"evidence": ["p1"]}
+
+
+def test_late_conflict_fails_later_uses_of_earlier_remainders() -> None:
+    case = _sugar_case("Add half the sugar.", "Add the rest.", "Add sugar.", "Add it.")
+    rest = _sugar("p2", "the rest", "remainder", after=["p1"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _add_step("s1", _sugar("p1", "half the sugar")),
+            _add_step("s2", rest),
+            _add_step("s3", _sugar("p1", "sugar", "total", quantity="1")),
+            _add_step("s4", {**rest, "evidence": [{"quote": "it"}]}),
+        ],
+    }
+    errors = _output_rule_errors(output, case)
+    # s2 was accepted before the conflict; only later uses fail.
+    assert {k: v for k, v in errors.items() if v} == {"portion": ["p1", "p2"]}
+
+
+def test_found_quotes_still_count_when_another_quote_is_missing() -> None:
+    case = _sugar_case("Add sugar.", "Use sugar.")
+    first = {**_sugar("p1", "sugar"), "evidence": [{"quote": "sugar"}, {"quote": "x"}]}
+    output = {
+        "warnings": [],
+        "steps": [
+            _add_step("s1", first, _sugar("p2", "sugar")),
+            _add_step("s2", _sugar("p2", "sugar")),
+        ],
+    }
+    errors = _output_rule_errors(output, case)
+    assert {k: v for k, v in errors.items() if v} == {"evidence": ["p1", "p2", "p2"]}
+
+
+def test_remainder_inherits_a_quantity_failure_over_evidence() -> None:
+    case = _sugar_case("Add a quarter.", "Add half.", "Add the rest.")
+    output = {
+        "warnings": [],
+        "steps": [
+            _add_step("s1", _sugar("p1", "x", quantity="1/4", fraction="1/4")),
+            _add_step("s2", _sugar("p2", "half", quantity="5/8")),
+            _add_step(
+                "s3",
+                _sugar(
+                    "p3", "the rest", "remainder", quantity="1/8", after=["p1", "p2"]
+                ),
+            ),
+        ],
+    }
+    errors = _output_rule_errors(output, case)
+    assert {k: v for k, v in errors.items() if v} == {
+        "evidence": ["p1"],
+        "arithmetic": ["p2", "p3"],
+    }
 
 
 def test_step_level_failure_keeps_its_valid_portions() -> None:

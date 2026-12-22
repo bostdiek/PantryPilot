@@ -51,7 +51,7 @@ Candidate B is rejected. Its schema is kept with the probe record.
 * **Easier**
   * Every visible number traces to a provenance rule the validator can recompute exactly. Arithmetic errors withhold a step instead of showing a wrong amount.
   * The output is close to what is displayed, so prompts, review screens, and tests can be read directly.
-  * #709 starts from 36 valid outputs and 29 labelled invalid ones in `examples/v1-outputs.json`.
+  * #709 starts from 36 valid outputs and 31 labelled invalid ones in `examples/v1-outputs.json`.
 * **Harder or still open**
   * The validator checks arithmetic, not reading. A model can misread a step (for example, treat "half the sugar" as the whole amount) and still pass. Measurement in #711 against the reviewed cases and owner review are the mitigation.
   * Arithmetic checks can't judge meaning. A model can pick the wrong ingredients for a group with internally consistent numbers. The `inferred_group` warning, together with owner approval of the whole recipe, is the mitigation.
