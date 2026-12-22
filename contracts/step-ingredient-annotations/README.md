@@ -44,7 +44,7 @@ Both candidates resolve to the same application-level result, and the examples r
   |-------|---------|
   | `add` | At least one reminder the step text does not already state. Nothing in the step is unresolved. |
   | `already_present` | Every relevant amount is already in the step text. |
-  | `withheld` | Something in the step is unresolved. The step shows no numbers and has no reminders. |
+  | `withheld` | Something in the step is unresolved. The step shows no numbers or reminders, but may record resolved allocations so later remainders can be calculated. |
   | `none` | No raw ingredient amount applies to the step. |
 
 * **Visible row**: what the recipe page shows beside a step: `step_ref`, `ingredient_ref`, `portion_id`, `quantity`, `unit`, and `qualifier` (`null` or `remaining`). Visible rows are exactly the unstated reminders on `add` steps. Display formatting, such as mixed numbers, is left to the frontend (#715).
