@@ -37,9 +37,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, case, delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from crud.step_annotation_source import CurrentSource, load_current_source
 from models.recipes_names import Recipe
@@ -52,6 +53,7 @@ from models.step_annotation_proposals import (
     PROCESSING_COMPLETED,
     PROCESSING_PROCESSING,
     REVIEW_APPROVED,
+    REVIEW_UNREVIEWED,
     TERMINAL_UNREVIEWABLE_STATUSES,
     StepAnnotationProposal,
 )
@@ -358,11 +360,34 @@ async def purge_expired_proposals(db: AsyncSession, *, older_than: datetime) -> 
     """Delete proposal history that can no longer become current.
 
     Removes rows superseded before ``older_than`` and failed or cancelled rows
-    last updated before it. Completed rows that still match their recipe are
-    kept, so approvals and rejections survive. Rows locked by a concurrent
-    save are skipped until the next run, so the purge never waits on a save.
-    Returns the number of rows deleted.
+    last updated before it. It also removes old completed, unreviewed repeats
+    when a newer unreviewed completion exists for the same source and
+    configuration. The newest unreviewed completion and non-superseded reviewed
+    rows are kept. Rows locked by a concurrent save or review are skipped until
+    the next run. Returns the number of rows deleted.
     """
+    newer = aliased(StepAnnotationProposal)
+    has_newer_unreviewed_completion = (
+        select(newer.id)
+        .where(
+            newer.recipe_id == StepAnnotationProposal.recipe_id,
+            newer.source_fingerprint == StepAnnotationProposal.source_fingerprint,
+            newer.contract_version == StepAnnotationProposal.contract_version,
+            newer.prompt_version == StepAnnotationProposal.prompt_version,
+            newer.model_config_version == StepAnnotationProposal.model_config_version,
+            newer.processing_status == PROCESSING_COMPLETED,
+            newer.review_status == REVIEW_UNREVIEWED,
+            newer.superseded_at.is_(None),
+            or_(
+                newer.created_at > StepAnnotationProposal.created_at,
+                and_(
+                    newer.created_at == StepAnnotationProposal.created_at,
+                    newer.id > StepAnnotationProposal.id,
+                ),
+            ),
+        )
+        .exists()
+    )
     expired = (
         select(StepAnnotationProposal.id)
         .where(
@@ -374,6 +399,13 @@ async def purge_expired_proposals(db: AsyncSession, *, older_than: datetime) -> 
                     )
                 )
                 & (StepAnnotationProposal.updated_at < older_than),
+                (
+                    (StepAnnotationProposal.processing_status == PROCESSING_COMPLETED)
+                    & (StepAnnotationProposal.review_status == REVIEW_UNREVIEWED)
+                    & StepAnnotationProposal.superseded_at.is_(None)
+                    & (StepAnnotationProposal.updated_at < older_than)
+                    & has_newer_unreviewed_completion
+                ),
             )
         )
         .with_for_update(skip_locked=True)

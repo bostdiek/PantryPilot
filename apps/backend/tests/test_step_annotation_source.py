@@ -150,6 +150,24 @@ def test_legacy_size_unit_maps_to_size_descriptor() -> None:
     }
 
 
+@pytest.mark.parametrize("legacy_size", [None, "large"])
+def test_empty_size_descriptor_is_preserved(legacy_size: str | None) -> None:
+    ingredient = replace(
+        FLOUR,
+        prep={"method": None, "size_descriptor": "", "size_unit": legacy_size},
+    )
+    snapshot = _snapshot(ingredients=[ingredient])
+    assert snapshot["ingredients"][0]["prep"] == {
+        "method": None,
+        "size_descriptor": "",
+    }
+
+    without_descriptor = _snapshot(ingredients=[replace(ingredient, prep=None)])
+    assert fingerprint_source_snapshot(snapshot) != fingerprint_source_snapshot(
+        without_descriptor
+    )
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [

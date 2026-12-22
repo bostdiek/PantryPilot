@@ -479,48 +479,185 @@ async def test_one_current_approval_per_recipe(env: Env) -> None:
     assert hidden is None
 
 
-async def test_purge_keeps_current_history(env: Env) -> None:
+async def test_purge_expires_old_completed_repeats_and_keeps_current_history(
+    env: Env,
+) -> None:
     recipe_id = await _create(env)
     async with env.sessions() as session:
         source = await load_current_source(session, recipe_id)
     assert source is not None
     now = datetime.now(UTC)
+    cutoff = now - timedelta(days=30)
     old = now - timedelta(days=31)
 
     def row(**values: Any) -> StepAnnotationProposal:
-        return StepAnnotationProposal(
-            user_id=env.user.id,
-            recipe_id=recipe_id,
-            contract_version=CONTRACT_VERSION,
-            prompt_version=f"prompt-{uuid4().hex[:6]}",
-            model_config_version="model-1",
-            source_fingerprint=source.fingerprint,
-            source_snapshot=source.snapshot,
-            **values,
-        )
+        proposal_values: dict[str, Any] = {
+            "user_id": env.user.id,
+            "recipe_id": recipe_id,
+            "contract_version": CONTRACT_VERSION,
+            "prompt_version": f"prompt-{uuid4().hex[:6]}",
+            "model_config_version": "model-1",
+            "source_fingerprint": source.fingerprint,
+            "source_snapshot": source.snapshot,
+        }
+        proposal_values.update(values)
+        return StepAnnotationProposal(**proposal_values)
 
+    repeat_key = {"prompt_version": "repeat"}
+    active_key = {"prompt_version": "active"}
     rows = {
         "old_superseded": row(processing_status="completed", superseded_at=old),
         "new_superseded": row(processing_status="completed", superseded_at=now),
         "old_failed": row(processing_status="failed", updated_at=old),
-        "old_completed": row(processing_status="completed", updated_at=old),
         "old_cancelled": row(processing_status="cancelled", updated_at=old),
         "old_queued": row(processing_status="queued", updated_at=old),
         "old_processing": row(processing_status="processing", updated_at=old),
+        "old_repeat": row(
+            **repeat_key,
+            processing_status="completed",
+            created_at=old,
+            updated_at=old,
+        ),
+        "repeat_at_cutoff": row(
+            **repeat_key,
+            processing_status="completed",
+            created_at=old,
+            updated_at=cutoff,
+        ),
+        "latest_repeat": row(
+            **repeat_key,
+            processing_status="completed",
+            created_at=now,
+            updated_at=now,
+        ),
+        "old_latest": row(
+            prompt_version="old-latest",
+            processing_status="completed",
+            created_at=old,
+            updated_at=old,
+        ),
+        "other_configuration": row(
+            **repeat_key,
+            model_config_version="model-2",
+            processing_status="completed",
+            created_at=old,
+            updated_at=old,
+        ),
+        "old_approved": row(
+            **repeat_key,
+            processing_status="completed",
+            review_status="approved",
+            created_at=old,
+            updated_at=old,
+        ),
+        "old_rejected": row(
+            **repeat_key,
+            processing_status="completed",
+            review_status="rejected",
+            created_at=old,
+            updated_at=old,
+        ),
+        "old_with_newer_active": row(
+            **active_key,
+            processing_status="completed",
+            created_at=old,
+            updated_at=old,
+        ),
+        "newer_active": row(
+            **active_key,
+            processing_status="queued",
+            created_at=now,
+            updated_at=now,
+        ),
     }
     async with env.sessions() as session:
         session.add_all(rows.values())
         await session.commit()
-        deleted = await purge_expired_proposals(
-            session, older_than=now - timedelta(days=30)
-        )
+        deleted = await purge_expired_proposals(session, older_than=cutoff)
         await session.commit()
 
-    assert deleted == 3
-    for purged in ("old_superseded", "old_failed", "old_cancelled"):
+    assert deleted == 4
+    for purged in (
+        "old_superseded",
+        "old_failed",
+        "old_cancelled",
+        "old_repeat",
+    ):
         assert await _reload(env, rows[purged].id) is None
-    for kept in ("new_superseded", "old_completed", "old_queued", "old_processing"):
+    for kept in (
+        "new_superseded",
+        "repeat_at_cutoff",
+        "latest_repeat",
+        "old_latest",
+        "other_configuration",
+        "old_approved",
+        "old_rejected",
+        "old_with_newer_active",
+        "newer_active",
+        "old_queued",
+        "old_processing",
+    ):
         assert await _reload(env, rows[kept].id) is not None
+
+
+async def test_purge_skips_locked_completed_repeat(env: Env) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        source = await load_current_source(session, recipe_id)
+    assert source is not None
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(days=30)
+    old = now - timedelta(days=31)
+    repeated = StepAnnotationProposal(
+        id=UUID(int=1),
+        user_id=env.user.id,
+        recipe_id=recipe_id,
+        contract_version=CONTRACT_VERSION,
+        prompt_version="locked-repeat",
+        model_config_version="model-1",
+        source_fingerprint=source.fingerprint,
+        source_snapshot=source.snapshot,
+        processing_status="completed",
+        created_at=old,
+        updated_at=old,
+    )
+    latest = StepAnnotationProposal(
+        id=UUID(int=2),
+        user_id=env.user.id,
+        recipe_id=recipe_id,
+        contract_version=CONTRACT_VERSION,
+        prompt_version="locked-repeat",
+        model_config_version="model-1",
+        source_fingerprint=source.fingerprint,
+        source_snapshot=source.snapshot,
+        processing_status="completed",
+        created_at=old,
+        updated_at=old,
+    )
+    async with env.sessions() as session:
+        session.add_all((repeated, latest))
+        await session.commit()
+
+    async with env.sessions() as locker:
+        async with locker.begin():
+            await locker.execute(
+                select(StepAnnotationProposal)
+                .where(StepAnnotationProposal.id == repeated.id)
+                .with_for_update()
+            )
+            async with env.sessions() as purger:
+                deleted = await asyncio.wait_for(
+                    purge_expired_proposals(purger, older_than=cutoff), timeout=5
+                )
+                await purger.commit()
+            assert deleted == 0
+
+    async with env.sessions() as purger:
+        deleted = await purge_expired_proposals(purger, older_than=cutoff)
+        await purger.commit()
+    assert deleted == 1
+    assert await _reload(env, repeated.id) is None
+    assert await _reload(env, latest.id) is not None
 
 
 async def test_ingredient_order_is_persisted(env: Env) -> None:

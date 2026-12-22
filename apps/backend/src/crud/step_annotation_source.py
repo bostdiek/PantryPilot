@@ -93,8 +93,9 @@ def _normalize_prep(prep: Any) -> dict[str, str | None] | None:
     if not isinstance(prep, Mapping):
         return None
     method = prep.get("method")
-    # Older rows stored the size under ``size_unit``.
-    size_descriptor = prep.get("size_descriptor") or prep.get("size_unit")
+    size_descriptor = prep.get("size_descriptor")
+    if size_descriptor is None:
+        size_descriptor = prep.get("size_unit")
     if method is None and size_descriptor is None:
         return None
     return {"method": method, "size_descriptor": size_descriptor}
