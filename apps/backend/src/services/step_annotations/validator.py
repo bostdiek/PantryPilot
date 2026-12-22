@@ -10,7 +10,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Any, Literal, cast
+from typing import Any, Literal, NoReturn, cast
 
 from .models import (
     CONTRACT_VERSION,
@@ -204,6 +204,21 @@ def _state_error(step: _Step) -> bool:
     return False
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build an object while rejecting duplicate keys at every nesting level."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_: str) -> NoReturn:
+    """Reject JavaScript constants such as NaN and Infinity."""
+    raise ValueError("non-standard JSON constant")
+
+
 # --- Ledger ----------------------------------------------------------------
 
 
@@ -215,37 +230,48 @@ class _Ledger:
     declared: dict[str, _Item] = field(default_factory=dict)
     failed: dict[str, FailureRule] = field(default_factory=dict)
     failed_at: dict[str, str] = field(default_factory=dict)
+    own_failures: dict[str, FailureRule] = field(default_factory=dict)
+    accepted: set[str] = field(default_factory=set)
     failures: list[RuleFailure] = field(default_factory=list)
 
     def report(self, rule: FailureRule, step_ref: str, ref: str | None) -> None:
         self.failures.append(RuleFailure(rule, step_ref, ref))
 
-    def fail(self, pid: str, rule: FailureRule, step_ref: str) -> None:
-        self.failed[pid] = rule
-        self.failed_at.setdefault(pid, step_ref)
-
     def fail_portion(self, pid: str, step_ref: str) -> None:
         """Fail a contradicted portion and every remainder declared on it so far.
         Failures apply forward only; steps already checked stay as they were."""
-        pending = [pid]
-        while pending:
-            current = pending.pop()
-            # A conflict is a quantity failure, so it outranks evidence.
-            if self.failed.get(current, FailureRule.EVIDENCE) is FailureRule.EVIDENCE:
-                self.fail(current, FailureRule.PORTION, step_ref)
-            pending.extend(
-                d
-                for d, it in self.declared.items()
-                if current in it.after_portions
-                and self.failed.get(d, FailureRule.EVIDENCE) is FailureRule.EVIDENCE
-            )
+        for portion_id, item in self.declared.items():
+            if portion_id != pid and pid not in item.after_portions:
+                continue
+            failure = self._current_failure(portion_id)
+            if failure is None or failure is FailureRule.EVIDENCE:
+                failure = FailureRule.PORTION
+                self.own_failures[portion_id] = failure
+            self.failed[portion_id] = failure
+            self.failed_at.setdefault(portion_id, step_ref)
 
     def inherited_failure(self, item: _Item) -> FailureRule | None:
         """The first quantity failure among the portions a remainder subtracts,
         otherwise evidence if any of them failed."""
         found = [self.failed[p] for p in item.after_portions if p in self.failed]
-        quantity = (f for f in found if f is not FailureRule.EVIDENCE)
+        quantity = (f for f in found if f in QUANTITY_RULES)
         return next(quantity, found[0] if found else None)
+
+    def _current_failure(self, pid: str) -> FailureRule | None:
+        own = self.own_failures.get(pid)
+        item = self.declared[pid]
+        inherited = (
+            self.inherited_failure(item) if item.basis is Basis.REMAINDER else None
+        )
+        if inherited in QUANTITY_RULES and own in (None, FailureRule.EVIDENCE):
+            return inherited
+        return own or inherited
+
+    def _refresh_failure(self, pid: str, step_ref: str) -> None:
+        failure = self._current_failure(pid)
+        if failure is not None:
+            self.failed[pid] = failure
+            self.failed_at.setdefault(pid, step_ref)
 
     def remainder_error(self, item: _Item) -> bool:
         """A remainder subtracts every earlier portion of its ingredient exactly
@@ -272,31 +298,38 @@ class _Ledger:
         if self.declared[pid].key != item.key:
             self.report(FailureRule.PORTION, step_ref, pid)
             self.fail_portion(pid, step_ref)
-        elif pid in self.failed:
+        elif (failure := self.failed.get(pid)) is not None:
             # Reusing a rejected portion would show the rejected amount.
-            self.report(self.failed[pid], step_ref, pid)
+            self.report(failure, step_ref, pid)
 
     def declare(self, item: _Item, bad_evidence: bool, step_ref: str) -> None:
         """Record a new portion. A failed claim stays recorded as claimed, so it
         still counts toward allocations and later remainders."""
         pid, ref = item.portion_id, item.ingredient_ref
         rule: FailureRule | None = None
+        inherited: FailureRule | None = None
         if self.remainder_error(item):
             rule = FailureRule.REMAINDER_DEPENDENCIES
         elif _arithmetic_error(item, self.ingredients[ref], self.declared):
             rule = FailureRule.ARITHMETIC
         else:
-            rule = self.inherited_failure(item)
+            inherited = self.inherited_failure(item)
+            rule = inherited
         self.declared[pid] = item
         # Once an ingredient is over its total, every later new allocation of
         # it overflows too.
         if rule is None and self.over_allocated(ref):
             rule = FailureRule.OVER_ALLOCATION
         if rule is not None:
-            self.fail(pid, rule, step_ref)
+            if inherited is None:
+                self.own_failures[pid] = rule
+            self._refresh_failure(pid, step_ref)
             self.report(rule, step_ref, pid)
         elif bad_evidence:
-            self.fail(pid, FailureRule.EVIDENCE, step_ref)
+            self.own_failures[pid] = FailureRule.EVIDENCE
+            self._refresh_failure(pid, step_ref)
+        else:
+            self.accepted.add(pid)
 
     def check_step(self, step: _Step, text: str) -> list[list[int | None]]:
         """Run every check on one step and return each item's quote starts."""
@@ -458,6 +491,7 @@ def validate_step_annotations(snapshot: Snapshot, output: object) -> ValidationO
             failed_at_step=ledger.failed_at.get(pid),
         )
         for pid, item in ledger.declared.items()
+        if pid in ledger.accepted
     )
     case_warnings = cast(tuple[Literal["missing_steps"], ...], tuple(data["warnings"]))
     return ValidatedAnnotations(
@@ -476,7 +510,11 @@ def validate_step_annotations_json(
     """Decode a raw model response, then validate it. Undecodable input is a
     ``malformed_json`` rejection, never an empty result."""
     try:
-        output = json.loads(raw)
+        output = json.loads(
+            raw,
+            object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_json_constant,
+        )
     except (ValueError, RecursionError):
         return RejectedOutput((RejectionReason(RejectionCode.MALFORMED_JSON, "$"),))
     return validate_step_annotations(snapshot, output)

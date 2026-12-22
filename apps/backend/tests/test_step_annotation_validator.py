@@ -354,6 +354,33 @@ def test_late_conflict_keeps_the_earlier_row_and_records_where_it_failed() -> No
     )
 
 
+def test_failed_first_claim_is_not_a_resolved_portion() -> None:
+    entry = _invalid("over-allocation")
+    result = _validated(
+        validate_step_annotations(SNAPSHOTS[entry["case"]], entry["output"])
+    )
+    assert [
+        (portion.id, portion.canonical_quantity) for portion in result.portions
+    ] == [("p1", "1/2")]
+
+    snapshot = _sugar_snapshot("Use sugar.", "Use more sugar.")
+    output = {
+        "warnings": [],
+        "steps": [
+            _step(
+                "s1",
+                _item("p1", "sugar", "1/2", "fraction", fraction="1/2"),
+            ),
+            _step(
+                "s2",
+                _item("p2", "sugar", "3/4", "fraction", fraction="3/4"),
+            ),
+        ],
+    }
+    overflow = _validated(validate_step_annotations(snapshot, output))
+    assert [row.step_ref for row in overflow.visible_rows] == ["s1"]
+
+
 def test_ingredient_without_a_quantity_fails_arithmetic() -> None:
     snapshot = _sugar_snapshot("Add the sugar.", quantity=None)
     output = {
@@ -379,6 +406,389 @@ def test_undecodable_output_is_a_malformed_json_rejection(raw: str | bytes) -> N
     assert [(r.code, r.path) for r in outcome.reasons] == [
         (RejectionCode.MALFORMED_JSON, "$")
     ]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"steps":[],"warnings":["missing_steps"],"warnings":[]}',
+        '{"steps":[],"warnings":NaN}',
+        json.dumps(_valid("01")["output"]).replace(
+            '"warnings": []', '"warnings": [], "warnings": []', 1
+        ),
+        json.dumps(_valid("01")["output"])[:-1] + ',"warnings":[]}',
+    ],
+    ids=[
+        "duplicate-top-level",
+        "non-standard-constant",
+        "duplicate-nested",
+        "duplicate-top-level-with-step",
+    ],
+)
+def test_raw_json_rejects_duplicate_keys_and_nonstandard_constants(raw: str) -> None:
+    snapshot = SNAPSHOTS["25"] if raw.startswith('{"steps":[]') else SNAPSHOTS["01"]
+    outcome = validate_step_annotations_json(snapshot, raw)
+    assert isinstance(outcome, RejectedOutput)
+    assert [(r.code, r.path) for r in outcome.reasons] == [
+        (RejectionCode.MALFORMED_JSON, "$")
+    ]
+
+
+def test_remainder_reuse_uses_the_current_first_failed_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.step_annotations.validator import _Ledger
+
+    conflict_scan_counts: list[int] = []
+    inherited_failure_counts: list[int] = []
+    inherited_failure_calls = 0
+    original_fail_portion = _Ledger.fail_portion
+    original_inherited_failure = _Ledger.inherited_failure
+
+    class _ItemsTrackingDict(dict[str, Any]):
+        full_items_scans = 0
+
+        def items(self) -> Any:
+            yield from super().items()
+            self.full_items_scans += 1
+
+    def track_inherited_failure(ledger: Any, item: Any) -> FailureRule | None:
+        nonlocal inherited_failure_calls
+        inherited_failure_calls += 1
+        return original_inherited_failure(ledger, item)
+
+    def track_conflict_scan(ledger: Any, pid: str, step_ref: str) -> None:
+        declarations = _ItemsTrackingDict(ledger.declared)
+        ledger.declared = declarations
+        calls_before = inherited_failure_calls
+        original_fail_portion(ledger, pid, step_ref)
+        if pid == "p1":
+            conflict_scan_counts.append(declarations.full_items_scans)
+            inherited_failure_counts.append(inherited_failure_calls - calls_before)
+
+    monkeypatch.setattr(_Ledger, "inherited_failure", track_inherited_failure)
+    monkeypatch.setattr(_Ledger, "fail_portion", track_conflict_scan)
+    snapshot = _sugar_snapshot(
+        "Use a quarter.",
+        "Use half.",
+        "Use the rest.",
+        "Use the final rest.",
+        "Use a third.",
+        "Use the final rest again.",
+        "Use another third.",
+    )
+    p1 = _item("p1", "quarter", "1/4", "fraction", fraction="1/4")
+    p2 = _item("p2", "half", "1/4", "fraction", fraction="1/2")
+    p3 = _item("p3", "the rest", "1/2", "remainder", after=["p1", "p2"])
+    p4 = _item("p4", "final rest", "0", "remainder", after=["p1", "p2", "p3"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _step("s1", p1),
+            _step("s2", p2),
+            _step("s3", p3),
+            _step("s4", p4),
+            _step(
+                "s5",
+                _item("p1", "a third", "1/3", "fraction", fraction="1/3"),
+            ),
+            _step("s6", p4),
+            _step(
+                "s7",
+                _item("p1", "another third", "1/5", "fraction", fraction="1/5"),
+            ),
+        ],
+    }
+
+    result = _validated(validate_step_annotations(snapshot, output))
+    assert [(failure.step_ref, failure.rule) for failure in result.failures] == [
+        ("s2", FailureRule.ARITHMETIC),
+        ("s3", FailureRule.ARITHMETIC),
+        ("s4", FailureRule.ARITHMETIC),
+        ("s5", FailureRule.PORTION),
+        ("s6", FailureRule.PORTION),
+        ("s7", FailureRule.PORTION),
+    ]
+    assert [step.state for step in result.steps] == [
+        StepState.ADD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+    ]
+    assert conflict_scan_counts == [1, 1]
+    assert inherited_failure_counts == [2, 2]
+
+
+def test_late_conflict_updates_accepted_and_later_remainder_results() -> None:
+    snapshot = _sugar_snapshot(
+        "Use a quarter.",
+        "Use half.",
+        "Use the rest.",
+        "Use a third.",
+        "Use the final rest.",
+        "Use the final rest again.",
+    )
+    p1 = _item("p1", "quarter", "1/4", "fraction", fraction="1/4")
+    p2 = _item("p2", "half", "1/2", "fraction", fraction="1/2")
+    p3 = _item("p3", "the rest", "1/4", "remainder", after=["p1", "p2"])
+    p4 = _item("p4", "final rest", "0", "remainder", after=["p1", "p2", "p3"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _step("s1", p1),
+            _step("s2", p2),
+            _step("s3", p3),
+            _step(
+                "s4",
+                _item("p1", "a third", "1/3", "fraction", fraction="1/3"),
+            ),
+            _step("s5", p4),
+            _step("s6", p4),
+        ],
+    }
+
+    result = _validated(validate_step_annotations(snapshot, output))
+    assert [(failure.step_ref, failure.rule) for failure in result.failures] == [
+        ("s4", FailureRule.PORTION),
+        ("s5", FailureRule.PORTION),
+        ("s6", FailureRule.PORTION),
+    ]
+    assert [step.state for step in result.steps] == [
+        StepState.ADD,
+        StepState.ADD,
+        StepState.ADD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+    ]
+    portions = {portion.id: portion for portion in result.portions}
+    assert portions["p3"].failure is FailureRule.PORTION
+    assert portions["p3"].failed_at_step == "s4"
+    assert "p4" not in portions
+
+
+def test_repeated_conflicts_preserve_the_first_failed_step() -> None:
+    snapshot = _sugar_snapshot(
+        "Use a quarter.",
+        "Use half.",
+        "Use the rest.",
+        "Use a third.",
+        "Use another third.",
+    )
+    p1 = _item("p1", "quarter", "1/4", "fraction", fraction="1/4")
+    p2 = _item("p2", "half", "1/2", "fraction", fraction="1/2")
+    p3 = _item("p3", "the rest", "1/4", "remainder", after=["p1", "p2"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _step("s1", p1),
+            _step("s2", p2),
+            _step("s3", p3),
+            _step(
+                "s4",
+                _item("p1", "a third", "1/3", "fraction", fraction="1/3"),
+            ),
+            _step(
+                "s5",
+                _item("p1", "another third", "1/5", "fraction", fraction="1/5"),
+            ),
+        ],
+    }
+
+    result = _validated(validate_step_annotations(snapshot, output))
+    portions = {portion.id: portion for portion in result.portions}
+
+    assert portions["p3"].failure is FailureRule.PORTION
+    assert portions["p3"].failed_at_step == "s4"
+    assert [step.state for step in result.steps] == [
+        StepState.ADD,
+        StepState.ADD,
+        StepState.ADD,
+        StepState.WITHHELD,
+        StepState.WITHHELD,
+    ]
+    assert [row.step_ref for row in result.visible_rows] == ["s1", "s2", "s3"]
+
+
+def test_conflict_preserves_malformed_remainder_dependency_failure() -> None:
+    snapshot = _sugar_snapshot(
+        "Use quarter sugar.",
+        "Use the rest.",
+        "Use half sugar.",
+        "Reuse the rest.",
+    )
+    p1 = _item("p1", "quarter sugar", "1/4", "fraction", fraction="1/4")
+    p2 = _item("p2", "the rest", "3/4", "remainder", after=["p1", "p1"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _step("s1", p1),
+            _step("s2", p2),
+            _step(
+                "s3",
+                _item("p1", "half sugar", "1/2", "fraction", fraction="1/2"),
+            ),
+            _step("s4", p2),
+        ],
+    }
+
+    result = _validated(validate_step_annotations(snapshot, output))
+
+    assert [(failure.step_ref, failure.rule) for failure in result.failures] == [
+        ("s2", FailureRule.REMAINDER_DEPENDENCIES),
+        ("s3", FailureRule.PORTION),
+        ("s4", FailureRule.REMAINDER_DEPENDENCIES),
+    ]
+    assert [step.warnings for step in result.steps] == [
+        (),
+        (StepWarning.QUANTITY_CONFLICT,),
+        (StepWarning.QUANTITY_CONFLICT,),
+        (StepWarning.QUANTITY_CONFLICT,),
+    ]
+
+
+def test_conflict_upgrades_an_evidence_failure_for_later_reuse() -> None:
+    snapshot = _sugar_snapshot(
+        "Not mentioned.",
+        "Use sugar.",
+        "Use sugar again.",
+    )
+    original = _item("p1", "missing quote", "1/4", "fraction", fraction="1/4")
+    output = {
+        "warnings": [],
+        "steps": [
+            _step("s1", original),
+            _step(
+                "s2",
+                _item("p1", "sugar", "1/2", "fraction", fraction="1/2"),
+            ),
+            _step(
+                "s3",
+                _item("p1", "sugar", "1/4", "fraction", fraction="1/4"),
+            ),
+        ],
+    }
+
+    result = _validated(validate_step_annotations(snapshot, output))
+
+    assert [(failure.step_ref, failure.rule) for failure in result.failures] == [
+        ("s1", FailureRule.EVIDENCE),
+        ("s2", FailureRule.PORTION),
+        ("s3", FailureRule.PORTION),
+    ]
+    assert result.steps[0].warnings == (StepWarning.INVALID_INPUT,)
+    assert result.steps[1].warnings == (StepWarning.QUANTITY_CONFLICT,)
+    assert result.steps[2].warnings == (StepWarning.QUANTITY_CONFLICT,)
+
+
+def test_matching_remainder_reuse_uses_cached_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.step_annotations.validator import _Ledger
+
+    inherited_failure_calls = 0
+    matching_reuse_deltas: list[tuple[str, int]] = []
+    original_inherited_failure = _Ledger.inherited_failure
+    original_check_reuse = _Ledger.check_reuse
+
+    def count_inherited_failure(ledger: Any, item: Any) -> FailureRule | None:
+        nonlocal inherited_failure_calls
+        inherited_failure_calls += 1
+        return original_inherited_failure(ledger, item)
+
+    def track_matching_reuse(ledger: Any, item: Any, step_ref: str) -> None:
+        is_matching = ledger.declared[item.portion_id].key == item.key
+        calls_before = inherited_failure_calls
+        original_check_reuse(ledger, item, step_ref)
+        if is_matching:
+            matching_reuse_deltas.append(
+                (step_ref, inherited_failure_calls - calls_before)
+            )
+
+    monkeypatch.setattr(_Ledger, "inherited_failure", count_inherited_failure)
+    monkeypatch.setattr(_Ledger, "check_reuse", track_matching_reuse)
+
+    snapshot = _sugar_snapshot(
+        "Use quarter sugar.",
+        "Use the rest.",
+        "Use the rest again.",
+        "Use half sugar.",
+        "Use the rest one more time.",
+    )
+    p1 = _item("p1", "quarter sugar", "1/4", "fraction", fraction="1/4")
+    p2 = _item("p2", "the rest", "3/4", "remainder", after=["p1"])
+    output = {
+        "warnings": [],
+        "steps": [
+            _step("s1", p1),
+            _step("s2", p2),
+            _step("s3", p2),
+            _step(
+                "s4",
+                _item("p1", "half sugar", "1/2", "fraction", fraction="1/2"),
+            ),
+            _step("s5", p2),
+        ],
+    }
+
+    result = _validated(validate_step_annotations(snapshot, output))
+
+    assert [(failure.step_ref, failure.rule) for failure in result.failures] == [
+        ("s4", FailureRule.PORTION),
+        ("s5", FailureRule.PORTION),
+    ]
+    assert [step.warnings for step in result.steps] == [
+        (),
+        (),
+        (),
+        (StepWarning.QUANTITY_CONFLICT,),
+        (StepWarning.QUANTITY_CONFLICT,),
+    ]
+    assert matching_reuse_deltas == [("s3", 0), ("s5", 0)]
+
+
+def test_long_valid_remainder_chain_resolves_all_portions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.step_annotations.validator import _Ledger
+
+    count = 24
+    inherited_failure_calls = 0
+    original_inherited_failure = _Ledger.inherited_failure
+
+    def count_inherited_failure(ledger: Any, item: Any) -> FailureRule | None:
+        nonlocal inherited_failure_calls
+        inherited_failure_calls += 1
+        assert inherited_failure_calls <= count
+        return original_inherited_failure(ledger, item)
+
+    monkeypatch.setattr(_Ledger, "inherited_failure", count_inherited_failure)
+    snapshot = _sugar_snapshot(*("Use sugar." for _ in range(count)))
+    steps = []
+    for number in range(1, count + 1):
+        if number == 1:
+            portion = _item("p1", "sugar", "1/1000", "fraction", fraction="1/1000")
+        else:
+            quantity = "999/1000" if number == 2 else "0"
+            portion = _item(
+                f"p{number}",
+                "sugar",
+                quantity,
+                "remainder",
+                after=[f"p{previous}" for previous in range(1, number)],
+            )
+        steps.append(_step(f"s{number}", portion))
+
+    result = _validated(
+        validate_step_annotations(snapshot, {"warnings": [], "steps": steps})
+    )
+    assert result.failures == ()
+    assert len(result.portions) == count
+    assert len(result.visible_rows) == count
+    assert inherited_failure_calls <= count
 
 
 @pytest.mark.parametrize("output", [[], "text", None, 3])

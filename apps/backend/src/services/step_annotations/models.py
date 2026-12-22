@@ -14,7 +14,7 @@ from .schema import SNAPSHOT_SCHEMA, schema_errors
 
 CONTRACT_VERSION = "1.0.0"
 # Bump when validator behavior changes without a contract change.
-VALIDATOR_VERSION = "1.0.0"
+VALIDATOR_VERSION = "1.0.1"
 
 
 class StepState(StrEnum):
@@ -276,13 +276,14 @@ class ResolvedStep:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedPortion:
-    """A declared portion, as first claimed.
+    """A portion whose first declaration passed its item checks.
 
-    Failures apply forward only. ``failed_at_step`` is the first step from which
-    uses of this portion fail; ``failure`` is the rule those uses report after the
-    whole output is checked, so a later portion conflict replaces an earlier
-    evidence failure. Earlier uses stand, so use ``ValidatedAnnotations.visible_rows``
-    to decide what to show.
+    Only accepted first declarations appear in ``ValidatedAnnotations.portions``.
+    Failed claims stay in the private ledger for allocation checks. Failures apply
+    forward only: ``failed_at_step`` is the first step from which later uses fail,
+    and ``failure`` is the rule those uses report after the whole output is checked.
+    Earlier uses stand, so use ``ValidatedAnnotations.visible_rows`` to decide
+    what to show.
     """
 
     id: str
