@@ -173,10 +173,13 @@ async def enqueue_pending_proposal(
 
     Inserts a queued row unless one already exists, so concurrent callers never
     create duplicates. Precondition: the caller holds the recipe lock and
-    ``source`` came from :func:`sync_recipe_source_binding` in this
-    transaction. A worker can still fail or finish the existing active row
-    without the recipe lock, so the insert is retried when that happens.
+    ``source`` came from :func:`sync_recipe_source_binding` in this transaction.
+    Only the locked recipe's owner can enqueue work. A worker can still mark
+    the active row failed without the recipe lock, so the insert is retried.
     """
+    if await lock_recipe_for_source_change(db, recipe_id) != user_id:
+        raise PermissionError("Only the recipe owner can enqueue a proposal")
+
     for _ in range(_ENQUEUE_ATTEMPTS):
         proposal = await _insert_or_get_active(
             db, user_id=user_id, recipe_id=recipe_id, source=source, versions=versions

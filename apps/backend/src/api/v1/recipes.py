@@ -747,16 +747,28 @@ async def update_recipe(
         forbidden_message="Not allowed to modify this recipe",
     )
 
-    previous_inputs = _embedding_inputs(recipe)
+    ingredients = list(recipe.recipeingredients or [])
+    previous_inputs = _embedding_inputs(recipe, ingredients)
     try:
         # Apply scalar updates
         _apply_scalar_updates(recipe, recipe_data)
 
         # If ingredients provided, replace associations
         if recipe_data.ingredients is not None:
-            await _replace_recipe_ingredients(
+            ingredients = await _replace_recipe_ingredients(
                 db, recipe, recipe_data.ingredients, current_user.id
             )
+
+        embedding_inputs_changed = _embedding_inputs(recipe, ingredients) != (
+            previous_inputs
+        )
+        if embedding_inputs_changed:
+            # A cancelled refresh must leave a missing vector, not a stale one.
+            recipe.embedding = None
+            recipe.embedding_model = None
+            recipe.embedding_generated_at = None
+            recipe.search_context = None
+            recipe.search_context_generated_at = None
 
         await _bind_saved_recipe_source(db, recipe.id)
 
@@ -770,7 +782,7 @@ async def update_recipe(
         # Regenerate the embedding whenever its inputs changed, so an edit that
         # makes a concurrent refresh stale replaces it. A save that sends the
         # title, description, or ingredients also retries an earlier failure.
-        if _embedding_inputs(recipe) != previous_inputs or any(
+        if embedding_inputs_changed or any(
             [
                 recipe_data.title is not None,
                 recipe_data.description is not None,
@@ -797,7 +809,9 @@ async def update_recipe(
         ) from e
 
 
-def _embedding_inputs(recipe: Recipe) -> tuple[Any, ...]:
+def _embedding_inputs(
+    recipe: Recipe, ingredients: Sequence[RecipeIngredient]
+) -> tuple[Any, ...]:
     """Return every recipe field the embedding text and context are built from."""
     return (
         recipe.name,
@@ -810,7 +824,7 @@ def _embedding_inputs(recipe: Recipe) -> tuple[Any, ...]:
         tuple(recipe.instructions or ()),
         tuple(
             ri.ingredient.ingredient_name if ri.ingredient else None
-            for ri in recipe.recipeingredients or ()
+            for ri in ingredients
         ),
     )
 
@@ -823,7 +837,7 @@ async def _refresh_recipe_embedding(db: AsyncSession, recipe: Recipe) -> None:
     refresh never overwrites the embedding of a newer edit. Failures are logged.
     """
     recipe_id = recipe.id
-    expected_inputs = _embedding_inputs(recipe)
+    expected_inputs = _embedding_inputs(recipe, recipe.recipeingredients)
     await db.commit()
     try:
         context, embedding, model_name = await generate_recipe_embedding(recipe)
@@ -844,7 +858,9 @@ async def _refresh_recipe_embedding(db: AsyncSession, recipe: Recipe) -> None:
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
-        if current is None or _embedding_inputs(current) != expected_inputs:
+        if current is None or (
+            _embedding_inputs(current, current.recipeingredients) != expected_inputs
+        ):
             await db.rollback()
             return
         now = datetime.now(UTC)

@@ -9,7 +9,6 @@ export function normalizeIngredientsForForm(
       {
         name: '',
         quantity_value: undefined,
-        quantity_unit: '',
         prep: {},
         is_optional: false,
       },
@@ -19,7 +18,7 @@ export function normalizeIngredientsForForm(
   return inputs.map((ing) => ({
     name: ing.name || '',
     quantity_value: ing.quantity_value ?? undefined,
-    quantity_unit: ing.quantity_unit ?? '',
+    quantity_unit: ing.quantity_unit,
     prep: ing.prep ?? {},
     is_optional: ing.is_optional ?? false,
   }));
@@ -32,7 +31,7 @@ export function mapIngredientsForApi(inputs: Ingredient[]) {
     .map((ing) => ({
       name: ing.name,
       quantity_value: ing.quantity_value,
-      quantity_unit: ing.quantity_unit || undefined,
+      quantity_unit: ing.quantity_unit,
       prep:
         ing.prep &&
         (ing.prep.method != null || ing.prep.size_descriptor != null)

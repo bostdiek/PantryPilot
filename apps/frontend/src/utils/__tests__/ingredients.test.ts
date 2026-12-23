@@ -8,7 +8,7 @@ describe('ingredients utils', () => {
   it('normalizeIngredientsForForm returns default row when empty', () => {
     const result = normalizeIngredientsForForm([]);
     expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ name: '', quantity_unit: '', prep: {} });
+    expect(result[0]).toMatchObject({ name: '', prep: {} });
   });
 
   it('normalizeIngredientsForForm fills optional fields', () => {
@@ -16,7 +16,7 @@ describe('ingredients utils', () => {
     expect(result[0]).toMatchObject({
       name: 'Onion',
       quantity_value: undefined,
-      quantity_unit: '',
+      quantity_unit: undefined,
       prep: {},
       is_optional: false,
     });
@@ -39,7 +39,7 @@ describe('ingredients utils', () => {
     expect(result).toHaveLength(3);
     expect(result[0]).toMatchObject({
       name: 'Onion',
-      quantity_unit: undefined,
+      quantity_unit: '',
       prep: undefined,
     });
     expect(result[1]).toMatchObject({

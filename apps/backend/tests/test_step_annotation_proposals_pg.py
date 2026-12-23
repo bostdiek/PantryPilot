@@ -7,6 +7,7 @@ import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
@@ -253,6 +254,51 @@ async def test_recipe_read_and_resave_keeps_empty_prep_approval(env: Env) -> Non
     assert current.approved.id == proposal.id
 
 
+async def test_title_edit_keeps_saved_ingredient_quantities_and_units(env: Env) -> None:
+    recipe_id = await _create(env)
+    exact_quantity = Decimal("0.1000000000000000055511151231")
+    async with env.sessions() as session:
+        ingredient = (
+            await session.execute(
+                select(RecipeIngredient).where(
+                    RecipeIngredient.recipe_id == recipe_id,
+                    RecipeIngredient.position == 1,
+                )
+            )
+        ).scalar_one()
+        ingredient.quantity_value = exact_quantity
+        ingredient.quantity_unit = ""
+        await session.commit()
+
+    proposal = await _enqueue(env, recipe_id)
+    async with env.sessions() as session:
+        row = await session.get_one(StepAnnotationProposal, proposal.id)
+        row.processing_status = "completed"
+        row.review_status = "approved"
+        await session.commit()
+        response = await get_recipe(recipe_id, session, env.user)
+    assert response.data is not None
+    assert response.data.ingredients[1].quantity_value == 0.1
+    assert [item.quantity_unit for item in response.data.ingredients] == [
+        "cup",
+        "",
+        None,
+    ]
+
+    await _update(env, recipe_id, title="Renamed pancakes")
+
+    async with env.sessions() as session:
+        current = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+    assert current is not None and current.approved is not None
+    assert current.approved.id == proposal.id
+    assert current.source is not None
+    ingredients = current.source.snapshot["ingredients"]
+    assert ingredients[1]["quantity"] == str(exact_quantity)
+    assert [item["unit"] for item in ingredients] == ["cup", "", None]
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -286,6 +332,34 @@ async def test_source_changes_supersede_and_cancel(
     await _update(env, recipe_id, ingredients=INGREDIENTS)
     replacement = await _enqueue(env, recipe_id)
     assert replacement.id != proposal.id
+
+
+async def test_enqueue_rejects_non_owner_without_occupying_active_slot(
+    env: Env,
+) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        await lock_recipe_for_source_change(session, recipe_id)
+        source = await sync_recipe_source_binding(session, recipe_id)
+        assert source is not None
+        with pytest.raises(PermissionError, match="owner"):
+            await enqueue_pending_proposal(
+                session,
+                user_id=env.other_user.id,
+                recipe_id=recipe_id,
+                source=source,
+                versions=VERSIONS,
+            )
+        await session.commit()
+
+    proposal = await _enqueue(env, recipe_id)
+    assert proposal.user_id == env.user.id
+    async with env.sessions() as session:
+        current = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+    assert current is not None and current.latest is not None
+    assert current.latest.id == proposal.id
 
 
 async def test_concurrent_enqueues_create_one_active_row(env: Env) -> None:
@@ -885,6 +959,50 @@ async def test_resave_retries_a_failed_embedding_refresh(env: Env) -> None:
     async with env.sessions() as session:
         recipe = await session.get_one(Recipe, recipe_id)
         assert recipe.search_context == "Renamed"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"title": "Renamed"},
+        {"ingredients": [{"name": "oats"}, *INGREDIENTS[1:]]},
+    ],
+    ids=["title", "ingredient-name"],
+)
+async def test_cancelled_refresh_leaves_no_stale_embedding(
+    env: Env, changes: dict[str, Any]
+) -> None:
+    recipe_id = await _create(env)
+    async with env.sessions() as session:
+        recipe = await session.get_one(Recipe, recipe_id)
+        recipe.embedding = [0.5] * 768
+        recipe.embedding_model = "test-model"
+        recipe.embedding_generated_at = datetime.now(UTC)
+        recipe.search_context = "Old context"
+        recipe.search_context_generated_at = recipe.embedding_generated_at
+        await session.commit()
+
+    with patch(
+        "api.v1.recipes.generate_recipe_embedding",
+        AsyncMock(side_effect=asyncio.CancelledError),
+    ) as refresh:
+        with pytest.raises(asyncio.CancelledError):
+            await _update(env, recipe_id, **changes)
+    refresh.assert_awaited_once()
+
+    async with env.sessions() as session:
+        response = await get_recipe(recipe_id, session, env.user)
+        recipe = await session.get_one(Recipe, recipe_id)
+        assert response.data is not None
+        if "title" in changes:
+            assert response.data.title == "Renamed"
+        else:
+            assert response.data.ingredients[0].name == "oats"
+        assert recipe.embedding is None
+        assert recipe.embedding_model is None
+        assert recipe.embedding_generated_at is None
+        assert recipe.search_context is None
+        assert recipe.search_context_generated_at is None
 
 
 async def test_current_proposals_wait_for_an_inflight_edit(env: Env) -> None:

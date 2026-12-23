@@ -11,7 +11,7 @@ Each proposal stores the exact source snapshot the model saw, and a fingerprint 
 * **Snapshot.** `build_source_snapshot` produces the v1 contract shape: servings, the ordered ingredient list (`i1..iN`), and the ordered steps (`s1..sN`). Each ingredient carries its name, quantity, unit, prep, optional flag, and note. The snapshot never includes association row ids, so a save that replaces ingredient rows with identical content keeps the same fingerprint. The recipe API doesn't read or write ingredient notes, so replacing the ingredient list clears any legacy note. That's a real source change, and it supersedes proposals bound to the noted source.
 * **Ingredient order.** `recipe_ingredients.position` stores the saved list order. The recipe API, the snapshot, and the `i1..iN` refs all follow it.
 * **Preparation.** The snapshot, recipe responses, and edit payloads preserve explicitly empty preparation fields. Saved `size_unit` is used only when `size_descriptor` is absent or null.
-* **Quantities.** The fingerprint uses the exact stored decimal, without an exponent or trailing zeros, so `0.750` and `0.75` match. Request floats are stored through `str()`, so `0.1` stays `0.1`. Old values are not rounded based on an assumed origin. Requests reject infinite or NaN quantities.
+* **Quantities and units.** The fingerprint uses the exact stored decimal, without an exponent or trailing zeros, so `0.750` and `0.75` match. Request floats are stored through `str()`, so `0.1` stays `0.1`. Requests reject infinite or NaN quantities. The edit form omits unchanged ingredient lists so metadata-only saves don't round stored decimals or rewrite units. When sending a changed list, it preserves the distinction between a saved blank and null unit.
 * **Unrepresentable sources.** If a legacy row holds a quantity that can't be written, such as `Infinity`, the save still succeeds. Every current proposal for the recipe is superseded, and a warning is logged. `get_current_proposals` then returns a result with `source` set to `None` and no current rows.
 * **Fingerprint.** `fingerprint_source_snapshot` hashes a domain-separated, canonical JSON encoding with SHA-256. It deliberately differs from the plain `snapshot_sha256` integrity hash in the contract examples.
 
@@ -42,7 +42,7 @@ The full recipe-leading index supports recipe saves, deletion cascades, and the 
 
 Every transaction that changes a recipe's source, completes a proposal, or changes its review state takes the recipe row lock first (`lock_recipe_for_source_change`), then any proposal rows. One lock order means an edit and a completion serialize instead of deadlocking, and each sees the other's committed result.
 
-* **Recipe update.** `update_recipe` loads the recipe with `FOR UPDATE`, so it takes the lock before it changes anything and applies the edit to the latest committed state, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. The embedding refresh runs after commit, outside any transaction. It's stored only if the recipe inputs it was built from are still current, so no lock is held across the provider call.
+* **Recipe update.** `update_recipe` loads the recipe with `FOR UPDATE`, so it takes the lock before it changes anything and applies the edit to the latest committed state, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. If embedding inputs changed, the save clears the old vector and context in the same transaction. The refresh runs after commit without holding a lock and stores its result only if the inputs are still current. If interrupted, the missing embedding is eligible for backfill.
 * **Recipe create.** `create_recipe` binds without the lock, because no other transaction can see the new row until commit.
 * **Recipe delete.** `delete_recipe` locks the recipe row before deleting it.
 
@@ -57,7 +57,7 @@ Claims, retries, failure marking, and the retention purge touch only proposal ro
 ### Enqueue (#713)
 
 1. In the locked save transaction, `sync_recipe_source_binding` returns the live `CurrentSource`.
-2. Call `enqueue_pending_proposal` with that source and the current `ProposalVersions`. It inserts with `ON CONFLICT DO NOTHING` against the active index, so concurrent saves return the same row. If a worker fails or finishes that row before it's read back, the insert is retried.
+2. Call `enqueue_pending_proposal` with the recipe owner's id, that source, and the current `ProposalVersions`. It verifies ownership under the recipe lock and inserts with `ON CONFLICT DO NOTHING` against the active index, so concurrent saves return the same row. If a worker marks that row failed before it's read back, the insert is retried.
 3. Extend the shared `_bind_saved_recipe_source` helper in `api/v1/recipes.py` rather than adding a second save hook.
 
 ### Claim and Completion (#712)
