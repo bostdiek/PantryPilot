@@ -44,6 +44,7 @@ Every transaction that changes a recipe's source, completes a proposal, or chang
 
 * **Recipe update.** `update_recipe` loads the recipe with `FOR UPDATE`, so it takes the lock before it changes anything and applies the edit to the latest committed state, then calls `sync_recipe_source_binding` before commit. Locking first keeps an update and a delete from deadlocking on the ingredient rows. If embedding inputs changed, the save clears the old vector and context in the same transaction. The refresh runs after commit without holding a lock and stores its result only if the inputs are still current. If interrupted, the missing embedding is eligible for backfill.
 * **Recipe create.** `create_recipe` binds without the lock, because no other transaction can see the new row until commit.
+* **Embedding backfill.** Backfill uses the same locked input check as the edit refresh. It skips results for changed or deleted recipes and leaves still-missing embeddings eligible for the next run.
 * **Recipe delete.** `delete_recipe` locks the recipe row before deleting it.
 
 Claims, retries, failure marking, and the retention purge touch only proposal rows and don't change the source, so they lock only those rows. The purge skips rows that a save has locked. Workers hold no lock during provider I/O.

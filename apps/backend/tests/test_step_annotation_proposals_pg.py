@@ -50,6 +50,7 @@ from models.recipes_names import Recipe
 from models.step_annotation_proposals import StepAnnotationProposal
 from models.users import User
 from schemas.recipes import RecipeCreate, RecipeUpdate
+from scripts import backfill_embeddings as backfill
 
 
 pytestmark = [
@@ -959,6 +960,50 @@ async def test_resave_retries_a_failed_embedding_refresh(env: Env) -> None:
     async with env.sessions() as session:
         recipe = await session.get_one(Recipe, recipe_id)
         assert recipe.search_context == "Renamed"
+
+
+@pytest.mark.parametrize("edit_result", [None, "published", "missing"])
+async def test_backfill_only_publishes_for_current_inputs(
+    env: Env, edit_result: str | None
+) -> None:
+    recipe_id = await _create(env)
+
+    async def edit_embedding(recipe: Recipe) -> tuple[str, list[float], str]:
+        if edit_result == "missing":
+            raise RuntimeError("provider unavailable during edit")
+        return recipe.name, [0.5] * 768, "edit-model"
+
+    async def backfill_embedding(recipe: Recipe) -> tuple[str, list[float], str]:
+        context = recipe.name
+        if edit_result is not None:
+            await asyncio.wait_for(_update(env, recipe_id, title="New revision"), 5)
+        return context, [0.25] * 768, "backfill-model"
+
+    with (
+        patch.object(backfill, "AsyncSessionLocal", env.sessions),
+        patch.object(backfill, "generate_recipe_embedding", backfill_embedding),
+        patch.object(backfill, "reindex_embedding_index", AsyncMock()),
+        patch.object(backfill, "DELAY_BETWEEN_BATCHES", 0),
+        patch("api.v1.recipes.generate_recipe_embedding", edit_embedding),
+    ):
+        stats = await asyncio.wait_for(backfill.backfill_embeddings(), timeout=10)
+
+    assert stats["processed"] == 1
+    assert stats["skipped"] == int(edit_result is not None)
+    assert stats["succeeded"] == int(edit_result is None)
+    async with env.sessions() as session:
+        recipe = await session.get_one(Recipe, recipe_id)
+        if edit_result == "missing":
+            assert recipe.embedding is None
+            assert recipe.search_context is None
+        else:
+            assert recipe.search_context == recipe.name
+            if edit_result == "published":
+                assert recipe.embedding_model == "edit-model"
+                assert recipe.embedding == [0.5] * 768
+            else:
+                assert recipe.embedding_model == "backfill-model"
+                assert recipe.embedding == [0.25] * 768
 
 
 @pytest.mark.parametrize(
