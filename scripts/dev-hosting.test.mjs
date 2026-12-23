@@ -254,8 +254,8 @@ test("binding snapshots allow recovery while final HTTPS checks reject failures"
 
 test("hosting deployment uses only the chosen ref's migrations and preserves the rollback", () => {
   const dev = read(".github/workflows/deploy-dev.yml");
-  assert.match(dev, /needs: \[inspect-dev-hosting, run-migrations\]/);
-  assert.match(dev, /needs: inspect-dev-hosting/);
+  assert.match(dev, /needs: \[inspect-dev-hosting, resolve-image, run-migrations\]/);
+  assert.match(dev, /needs: \[inspect-dev-hosting, resolve-image\]/);
   assert.match(
     dev,
     /DEV_BACKEND_CUSTOM_DOMAINS: \$\{\{ steps.hosting.outputs.backend-domains \}\}/,

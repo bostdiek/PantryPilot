@@ -173,11 +173,11 @@ migrations block publication. Bootstrap new environments before using this
 workflow.
 
 To deploy a PR branch without merging, manually run **Build Container Images**
-on that branch with environment `dev`. After it succeeds, manually run
-**Deploy to Dev** on the same branch. This replaces the shared dev deployment,
-not production. Check that no other build overwrites the mutable `dev` image
-tag between those runs. A failed backend health check blocks frontend
-publication.
+on that branch with environment `dev` and record its full commit SHA and digest.
+After it succeeds, run **Deploy to Dev** from the current deployment automation
+branch with those values as `source_commit` and `image_digest`. This replaces
+the shared dev deployment, not production. A failed backend health check blocks
+frontend publication.
 
 The default dev frontend and API hostnames are cross-site. This deployment
 does not certify SameSite=Lax refresh-cookie behavior; that acceptance requires

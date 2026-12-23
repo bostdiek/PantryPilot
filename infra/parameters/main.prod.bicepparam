@@ -2,6 +2,8 @@ using '../main.bicep'
 
 param environmentName = 'prod'
 param location = readEnvironmentVariable('AZURE_LOCATION', 'Central US')
+param backendImage = readEnvironmentVariable('BACKEND_IMAGE')
+param backendRevisionSuffix = readEnvironmentVariable('BACKEND_REVISION_SUFFIX')
 param backendCustomDomains = json(readEnvironmentVariable('BACKEND_CUSTOM_DOMAINS', '[]'))
 param uniqueSuffix = readEnvironmentVariable('AZURE_UNIQUE_SUFFIX', 'prod001')
 param dbNameSuffix = 'v2-'

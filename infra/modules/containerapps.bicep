@@ -1,3 +1,6 @@
+metadata name = 'PantryPilot Container Apps'
+metadata description = 'Deploys PantryPilot backend Container Apps with a selected immutable image and revision suffix.'
+
 @description('The name of the Container Apps environment')
 param environmentName string
 
@@ -9,6 +12,9 @@ param location string
 
 @description('The container image for the backend app')
 param containerImage string
+
+@description('The SHA-derived revision suffix for the backend app')
+param revisionSuffix string
 
 @description('Minimum number of replicas')
 param minReplicas int = 0
@@ -176,6 +182,12 @@ resource backendApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
         targetPort: 8000
         transport: 'auto'
         allowInsecure: false
+        traffic: [
+          {
+            latestRevision: true
+            weight: 100
+          }
+        ]
         ...(customDomains == null ? {} : { customDomains: customDomains })
         corsPolicy: {
           allowCredentials: true
@@ -291,6 +303,7 @@ resource backendApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
       )
     }
     template: {
+      revisionSuffix: revisionSuffix
       containers: [
         {
           image: containerImage
@@ -324,10 +337,6 @@ resource backendApp 'Microsoft.App/containerApps@2024-10-02-preview' = {
               {
                 name: 'PROJECT_NAME'
                 value: 'PantryPilot'
-              }
-              {
-                name: 'VERSION'
-                value: '0.1.0'
               }
               {
                 name: 'ALGORITHM'

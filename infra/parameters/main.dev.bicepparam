@@ -2,6 +2,8 @@ using '../main.bicep'
 
 param environmentName = 'dev'
 param location = readEnvironmentVariable('AZURE_LOCATION', 'Central US')
+param backendImage = readEnvironmentVariable('BACKEND_IMAGE')
+param backendRevisionSuffix = readEnvironmentVariable('BACKEND_REVISION_SUFFIX')
 param uniqueSuffix = readEnvironmentVariable('AZURE_UNIQUE_SUFFIX')
 param backendCustomDomains = json(readEnvironmentVariable('DEV_BACKEND_CUSTOM_DOMAINS'))
 param isDevCustomHostingEnabled = readEnvironmentVariable('DEV_CUSTOM_DOMAINS_ENABLED', 'false') == 'true'
