@@ -25,7 +25,7 @@ export function normalizeIngredientsForForm(
   }));
 }
 
-// Prepare ingredients payload for API by stripping empty optional fields
+// Prepare ingredients for the API without dropping explicitly blank prep fields.
 export function mapIngredientsForApi(inputs: Ingredient[]) {
   return inputs
     .filter((ing) => ing.name.trim() !== '')
@@ -34,7 +34,8 @@ export function mapIngredientsForApi(inputs: Ingredient[]) {
       quantity_value: ing.quantity_value,
       quantity_unit: ing.quantity_unit || undefined,
       prep:
-        ing.prep && (ing.prep.method || ing.prep.size_descriptor)
+        ing.prep &&
+        (ing.prep.method != null || ing.prep.size_descriptor != null)
           ? {
               method: ing.prep.method,
               size_descriptor: ing.prep.size_descriptor,

@@ -177,8 +177,14 @@ def test_empty_size_descriptor_is_preserved(legacy_size: str | None) -> None:
         (Decimal("-0.0"), "0"),
         (0.1, "0.1"),
         (0.333, "0.333"),
-        (Decimal("0.1000000000000000055511151231"), "0.1"),
-        (Decimal("0.3330000000000000182076576039"), "0.333"),
+        (
+            Decimal("0.1000000000000000055511151231"),
+            "0.1000000000000000055511151231",
+        ),
+        (
+            Decimal("0.3330000000000000182076576039"),
+            "0.3330000000000000182076576039",
+        ),
         (Decimal("12345678901234567890.5"), "12345678901234567890.5"),
         (2, "2"),
         (None, None),
@@ -247,3 +253,12 @@ def test_builder_reproduces_every_v1_example_snapshot() -> None:
 def test_long_quantities_keep_distinct_text(first: str, second: str) -> None:
     assert format_quantity(Decimal(first)) == first
     assert format_quantity(Decimal(second)) == second
+
+
+def test_float_like_decimals_bind_exact_values_independent_of_scale() -> None:
+    first = replace(FLOUR, quantity_value=Decimal("1000000000000000128"))
+    same = replace(first, quantity_value=Decimal("1000000000000000128.00"))
+    different = replace(first, quantity_value=Decimal("1000000000000000100"))
+
+    assert _fingerprint(ingredients=[first]) == _fingerprint(ingredients=[same])
+    assert _fingerprint(ingredients=[first]) != _fingerprint(ingredients=[different])

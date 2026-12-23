@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case, delete, or_, select, update
+from sqlalchemy import ColumnElement, case, delete, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -378,13 +378,8 @@ async def purge_expired_proposals(db: AsyncSession, *, older_than: datetime) -> 
             newer.processing_status == PROCESSING_COMPLETED,
             newer.review_status == REVIEW_UNREVIEWED,
             newer.superseded_at.is_(None),
-            or_(
-                newer.created_at > StepAnnotationProposal.created_at,
-                and_(
-                    newer.created_at == StepAnnotationProposal.created_at,
-                    newer.id > StepAnnotationProposal.id,
-                ),
-            ),
+            tuple_(newer.created_at, newer.id)
+            > tuple_(StepAnnotationProposal.created_at, StepAnnotationProposal.id),
         )
         .exists()
     )

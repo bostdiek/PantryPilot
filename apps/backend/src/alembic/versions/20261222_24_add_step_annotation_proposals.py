@@ -175,6 +175,19 @@ def upgrade() -> None:
         ["user_id", "recipe_id"],
     )
     op.create_index(
+        "ix_step_annotation_proposals_recipe_source",
+        _TABLE,
+        [
+            "recipe_id",
+            "source_fingerprint",
+            "contract_version",
+            "prompt_version",
+            "model_config_version",
+            "created_at",
+            "id",
+        ],
+    )
+    op.create_index(
         "ix_step_annotation_proposals_ready",
         _TABLE,
         ["next_attempt_at"],
@@ -193,6 +206,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index("ix_step_annotation_proposals_superseded_at", table_name=_TABLE)
     op.drop_index("ix_step_annotation_proposals_ready", table_name=_TABLE)
+    op.drop_index("ix_step_annotation_proposals_recipe_source", table_name=_TABLE)
     op.drop_index("ix_step_annotation_proposals_user_recipe", table_name=_TABLE)
     op.drop_index("uq_step_annotation_proposals_current_approval", table_name=_TABLE)
     op.drop_index("uq_step_annotation_proposals_active", table_name=_TABLE)

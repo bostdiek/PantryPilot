@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from crud.step_annotation_proposals import sync_recipe_source_binding
+from crud.step_annotation_source import normalize_ingredient_prep
 from dependencies.auth import (
     check_resource_access,
     check_resource_write_access,
@@ -354,34 +355,14 @@ def _recipe_to_response(
         "ingredients": [],
     }
 
-    # Sanitize ingredient prep dicts to match the Pydantic model shape.
     for ri in ingredients:
-        prep_raw: Any = ri.prep or {}
-        # Support older keys like `size_unit` by mapping them to `size_descriptor`.
-        if isinstance(prep_raw, dict):
-            method = prep_raw.get("method")
-            size_descriptor = prep_raw.get("size_descriptor") or prep_raw.get(
-                "size_unit"
-            )
-            prep_out = (
-                None
-                if (method is None and size_descriptor is None)
-                else {
-                    "method": method,
-                    "size_descriptor": size_descriptor,
-                }
-            )
-        else:
-            # If the DB stored something unexpected, avoid passing extras to Pydantic
-            prep_out = None
-
         response_data["ingredients"].append(
             {
                 "id": ri.id,
                 "name": ri.ingredient.ingredient_name,
                 "quantity_value": ri.quantity_value,
                 "quantity_unit": ri.quantity_unit,
-                "prep": prep_out,
+                "prep": normalize_ingredient_prep(ri.prep),
                 "is_optional": ri.is_optional,
             }
         )

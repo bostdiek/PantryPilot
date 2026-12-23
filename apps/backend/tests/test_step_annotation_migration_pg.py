@@ -193,6 +193,10 @@ async def test_upgrade_backfills_order_and_downgrade_removes_everything(
             )
             assert {str(index.name) for index in table.indexes} <= set(index_defs)
             assert "ix_recipe_ingredients_recipe_position" in index_defs
+            assert index_defs["ix_step_annotation_proposals_recipe_source"].endswith(
+                "USING btree (recipe_id, source_fingerprint, contract_version, "
+                "prompt_version, model_config_version, created_at, id)"
+            )
             assert (
                 "WHERE (((processing_status)::text = ANY "
                 "((ARRAY['queued'::character varying, "

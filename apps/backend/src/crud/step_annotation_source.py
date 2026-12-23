@@ -18,7 +18,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -31,7 +31,6 @@ from models.recipes_names import Recipe
 
 SNAPSHOT_SCHEMA_ID = "pantrypilot.step-ingredient-annotations/snapshot/1"
 CONTRACT_VERSION = "1.0.0"
-_FLOAT_SIGNIFICANT_DIGITS = 17
 
 
 @dataclass(frozen=True)
@@ -54,22 +53,12 @@ class CurrentSource:
     fingerprint: str
 
 
-def _is_float_expansion(number: Decimal) -> bool:
-    precision = len(number.as_tuple().digits)
-    if precision <= _FLOAT_SIGNIFICANT_DIGITS:
-        return False
-    with localcontext() as context:
-        context.prec = precision
-        return +Decimal(float(number)) == number
-
-
 def format_quantity(value: Decimal | float | int | None) -> str | None:
     """Write a stored quantity exactly, without exponent or trailing zeros.
 
     Floats go through ``str`` first so request values such as ``0.1`` match the
-    same value read back from a ``Numeric`` column. Rows saved before floats
-    were stored that way can hold a float's binary expansion, such as
-    ``0.1000000000000000055511151231``, which is written as the float.
+    same value read back from a ``Numeric`` column. Stored decimals are never
+    converted back to floats.
 
     Raises:
         ValueError: If the value is infinite or not a number.
@@ -79,8 +68,6 @@ def format_quantity(value: Decimal | float | int | None) -> str | None:
     number = Decimal(str(value)) if isinstance(value, float) else Decimal(value)
     if not number.is_finite():
         raise ValueError("Quantity must be finite")
-    if _is_float_expansion(number):
-        number = Decimal(str(float(number)))
     # Strip zeros from the exact fixed-point text. ``normalize()`` would round
     # to the context precision and merge distinct long values.
     text = format(number, "f")
@@ -89,7 +76,8 @@ def format_quantity(value: Decimal | float | int | None) -> str | None:
     return "0" if text in ("-0", "") else text
 
 
-def _normalize_prep(prep: Any) -> dict[str, str | None] | None:
+def normalize_ingredient_prep(prep: object) -> dict[str, str | None] | None:
+    """Read saved preparation fields without treating empty strings as absent."""
     if not isinstance(prep, Mapping):
         return None
     method = prep.get("method")
@@ -125,7 +113,7 @@ def build_source_snapshot(
                 "name": ingredient.name,
                 "quantity": format_quantity(ingredient.quantity_value),
                 "unit": ingredient.quantity_unit,
-                "prep": _normalize_prep(ingredient.prep),
+                "prep": normalize_ingredient_prep(ingredient.prep),
                 "optional": bool(ingredient.is_optional),
                 "note": ingredient.user_notes,
             }

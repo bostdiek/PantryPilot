@@ -28,6 +28,7 @@ from api.v1.recipes import (
     _get_or_create_ingredient,
     create_recipe,
     delete_recipe,
+    get_recipe,
     update_recipe,
 )
 from crud.step_annotation_proposals import (
@@ -214,6 +215,42 @@ async def test_metadata_and_identical_edits_keep_proposals_current(env: Env) -> 
     assert source is not None
     assert source.fingerprint == proposal.source_fingerprint
     assert source.snapshot["ingredients"][1]["quantity"] == "0.1"
+
+
+async def test_recipe_read_and_resave_keeps_empty_prep_approval(env: Env) -> None:
+    recipe_id = await _create(env, [INGREDIENTS[0]])
+    async with env.sessions() as session:
+        ingredient = (
+            await session.execute(
+                select(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe_id)
+            )
+        ).scalar_one()
+        ingredient.prep = {"method": None, "size_descriptor": "", "size_unit": "large"}
+        await session.commit()
+
+    proposal = await _enqueue(env, recipe_id)
+    async with env.sessions() as session:
+        row = await session.get(StepAnnotationProposal, proposal.id)
+        assert row is not None
+        row.processing_status = "completed"
+        row.review_status = "approved"
+        await session.commit()
+
+    async with env.sessions() as session:
+        response = await get_recipe(recipe_id, session, env.user)
+    assert response.data is not None
+    ingredients = [
+        item.model_dump(exclude={"id"}) for item in response.data.ingredients
+    ]
+    assert ingredients[0]["prep"] == {"method": None, "size_descriptor": ""}
+    await _update(env, recipe_id, title="Renamed pancakes", ingredients=ingredients)
+
+    async with env.sessions() as session:
+        current = await get_current_proposals(
+            session, user_id=env.user.id, recipe_id=recipe_id
+        )
+    assert current is not None and current.approved is not None
+    assert current.approved.id == proposal.id
 
 
 @pytest.mark.parametrize(

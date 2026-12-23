@@ -22,7 +22,7 @@ describe('ingredients utils', () => {
     });
   });
 
-  it('mapIngredientsForApi filters empty names and strips empty optionals', () => {
+  it('filters empty names and omits absent prep without dropping explicit blanks', () => {
     const result = mapIngredientsForApi([
       {
         name: 'Onion',
@@ -36,14 +36,16 @@ describe('ingredients utils', () => {
       { name: 'Tomato', prep: { method: 'chopped' } },
     ]);
 
-    // Garlic has empty prep and should be stripped to undefined prep, but it's still a valid ingredient
     expect(result).toHaveLength(3);
     expect(result[0]).toMatchObject({
       name: 'Onion',
       quantity_unit: undefined,
       prep: undefined,
     });
-    expect(result[1]).toMatchObject({ name: 'Garlic', prep: undefined });
+    expect(result[1]).toMatchObject({
+      name: 'Garlic',
+      prep: { method: '', size_descriptor: '' },
+    });
     expect(result[2]).toMatchObject({
       name: 'Tomato',
       prep: { method: 'chopped', size_descriptor: undefined },

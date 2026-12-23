@@ -171,6 +171,12 @@ sa.Index(
     StepAnnotationProposal.recipe_id,
 )
 sa.Index(
+    "ix_step_annotation_proposals_recipe_source",
+    *ACTIVE_PROPOSAL_INDEX_COLUMNS,
+    StepAnnotationProposal.created_at,
+    StepAnnotationProposal.id,
+)
+sa.Index(
     "ix_step_annotation_proposals_ready",
     StepAnnotationProposal.next_attempt_at,
     postgresql_where=sa.and_(

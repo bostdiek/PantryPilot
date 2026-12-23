@@ -10,8 +10,8 @@ Each proposal stores the exact source snapshot the model saw, and a fingerprint 
 
 * **Snapshot.** `build_source_snapshot` produces the v1 contract shape: servings, the ordered ingredient list (`i1..iN`), and the ordered steps (`s1..sN`). Each ingredient carries its name, quantity, unit, prep, optional flag, and note. The snapshot never includes association row ids, so a save that replaces ingredient rows with identical content keeps the same fingerprint. The recipe API doesn't read or write ingredient notes, so replacing the ingredient list clears any legacy note. That's a real source change, and it supersedes proposals bound to the noted source.
 * **Ingredient order.** `recipe_ingredients.position` stores the saved list order. The recipe API, the snapshot, and the `i1..iN` refs all follow it.
-* **Preparation.** The snapshot preserves an explicitly empty `size_descriptor`. The legacy `size_unit` is used only when `size_descriptor` is absent or null.
-* **Quantities.** Quantities are written as exact decimal strings with no exponent and no trailing zeros, so `0.750` and `0.75` match. Request floats are stored through `str()`, so `0.1` stays `0.1` and doesn't become its binary expansion. Rows saved earlier that hold a float's binary expansion are written as that float. Requests reject infinite or NaN quantities.
+* **Preparation.** The snapshot, recipe responses, and edit payloads preserve explicitly empty preparation fields. Saved `size_unit` is used only when `size_descriptor` is absent or null.
+* **Quantities.** The fingerprint uses the exact stored decimal, without an exponent or trailing zeros, so `0.750` and `0.75` match. Request floats are stored through `str()`, so `0.1` stays `0.1`. Old values are not rounded based on an assumed origin. Requests reject infinite or NaN quantities.
 * **Unrepresentable sources.** If a legacy row holds a quantity that can't be written, such as `Infinity`, the save still succeeds. Every current proposal for the recipe is superseded, and a warning is logged. `get_current_proposals` then returns a result with `source` set to `None` and no current rows.
 * **Fingerprint.** `fingerprint_source_snapshot` hashes a domain-separated, canonical JSON encoding with SHA-256. It deliberately differs from the plain `snapshot_sha256` integrity hash in the contract examples.
 
@@ -35,6 +35,8 @@ Two partial unique indexes enforce the invariants:
 
 * `uq_step_annotation_proposals_active` allows one queued or processing, non-superseded row per recipe, fingerprint, contract version, prompt version, and model configuration version.
 * `uq_step_annotation_proposals_current_approval` allows one non-superseded approval per recipe.
+
+The full recipe-leading index supports recipe saves, deletion cascades, and the purge's lookup for newer proposals with the same source and configuration.
 
 ## Lock Order
 

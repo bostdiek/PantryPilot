@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Recipe } from '../../types/Recipe';
@@ -13,7 +19,12 @@ const baseRecipe: Recipe = {
   title: 'Spaghetti',
   description: 'Classic pasta',
   ingredients: [
-    { name: 'Pasta', quantity_value: 200, quantity_unit: 'g' },
+    {
+      name: 'Pasta',
+      quantity_value: 200,
+      quantity_unit: 'g',
+      prep: { size_descriptor: '' },
+    },
     { name: 'Tomato', prep: { method: 'chopped' } },
   ],
   instructions: ['Boil water', 'Cook pasta'],
@@ -172,6 +183,35 @@ describe('RecipesEditPage', () => {
 
     // Navigates back to detail
     expect(mockNavigate).toHaveBeenCalledWith('/recipes/r1');
+  });
+
+  it('preserves an explicit empty size descriptor when saving a title-only edit', async () => {
+    const user = userEvent.setup();
+    render(<RecipesEditPage />);
+    fireEvent.change(screen.getByLabelText(/recipe name/i), {
+      target: { value: 'Renamed spaghetti' },
+    });
+    mockUpdateRecipe.mockResolvedValue({
+      ...baseRecipe,
+      title: 'Renamed spaghetti',
+    });
+
+    await user.click(screen.getByRole('button', { name: /update recipe/i }));
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith('/recipes/r1')
+    );
+
+    expect(mockUpdateRecipe).toHaveBeenCalledWith(
+      'r1',
+      expect.objectContaining({
+        ingredients: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'Pasta',
+            prep: { size_descriptor: '' },
+          }),
+        ]),
+      })
+    );
   });
 
   it.each(['account-a', 'account-b'])(
