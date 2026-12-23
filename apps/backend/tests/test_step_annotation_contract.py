@@ -6,13 +6,22 @@ The examples live outside the backend package so the frontend can read them too.
 import copy
 import hashlib
 import json
+import random
 import re
+from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict
+
+from services.step_annotations import (
+    RejectedOutput,
+    ValidatedAnnotations,
+    parse_snapshot,
+    validate_step_annotations,
+)
 
 
 _CONTRACT_SUBDIR = Path("contracts") / "step-ingredient-annotations"
@@ -908,3 +917,214 @@ def test_invalid_model_output_fails_only_where_labelled(entry: dict[str, Any]) -
         assert rule_errors[entry["violation"]], rule_errors
         others = {k: v for k, v in rule_errors.items() if k != entry["violation"]}
         assert all(v == [] for v in others.values()), rule_errors
+
+
+# The validator (#709) must agree with the reference checks above on every
+# fixture, scenario, and mutation, failure by failure and in the same order.
+
+_DIFF_SCENARIOS: list[tuple[str, dict[str, Any], Case]] = [
+    (
+        "overlap-then-remainder",
+        {
+            "warnings": [],
+            "steps": [
+                _add_step(
+                    "s1",
+                    _sugar(
+                        "p1", "a quarter of the sugar", quantity="1/4", fraction="1/4"
+                    ),
+                    _sugar("p2", "sugar", quantity="1/4", fraction="1/4"),
+                    _sugar("p3", "the rest", "remainder", after=["p1", "p2"]),
+                ),
+                _add_step(
+                    "s2", _sugar("p3", "the rest", "remainder", after=["p1", "p2"])
+                ),
+            ],
+        },
+        _sugar_case("Add a quarter of the sugar, then the rest.", "Use the rest."),
+    ),
+    (
+        "overlap-on-reuse",
+        {
+            "warnings": [],
+            "steps": [
+                _add_step("s1", _sugar("p1", "sugar")),
+                _add_step("s2", _sugar("p2", "sugar"), _sugar("p1", "sugar")),
+                _add_step("s3", _sugar("p1", "sugar")),
+            ],
+        },
+        _sugar_case("Add sugar.", "Add sugar.", "Add sugar."),
+    ),
+    (
+        "late-conflict",
+        {
+            "warnings": [],
+            "steps": [
+                _add_step("s1", _sugar("p1", "half the sugar")),
+                _add_step("s2", _sugar("p2", "the rest", "remainder", after=["p1"])),
+                _add_step("s3", _sugar("p1", "sugar", "total", quantity="1")),
+                _add_step(
+                    "s4",
+                    {
+                        **_sugar("p2", "the rest", "remainder", after=["p1"]),
+                        "evidence": [{"quote": "it"}],
+                    },
+                ),
+            ],
+        },
+        _sugar_case("Add half the sugar.", "Add the rest.", "Add sugar.", "Add it."),
+    ),
+    (
+        "partial-quotes",
+        {
+            "warnings": [],
+            "steps": [
+                _add_step(
+                    "s1",
+                    {
+                        **_sugar("p1", "sugar"),
+                        "evidence": [{"quote": "sugar"}, {"quote": "x"}],
+                    },
+                    _sugar("p2", "sugar"),
+                ),
+                _add_step("s2", _sugar("p2", "sugar")),
+            ],
+        },
+        _sugar_case("Add sugar.", "Use sugar."),
+    ),
+    (
+        "inherited-quantity-failure",
+        {
+            "warnings": [],
+            "steps": [
+                _add_step("s1", _sugar("p1", "x", quantity="1/4", fraction="1/4")),
+                _add_step("s2", _sugar("p2", "half", quantity="5/8")),
+                _add_step(
+                    "s3",
+                    _sugar(
+                        "p3",
+                        "the rest",
+                        "remainder",
+                        quantity="1/8",
+                        after=["p1", "p2"],
+                    ),
+                ),
+            ],
+        },
+        _sugar_case("Add a quarter.", "Add half.", "Add the rest."),
+    ),
+]
+
+
+def _diff_inputs() -> list[tuple[str, dict[str, Any], Case]]:
+    inputs = [
+        (f"valid-{e['case']}", e["output"], CASES_BY_ID[e["case"]])
+        for e in OUTPUTS["valid"]
+    ]
+    inputs += [
+        (e["id"], e["output"], CASES_BY_ID[e["case"]])
+        for e in OUTPUTS["invalid"]
+        if e["violation"] != "schema"
+    ]
+    return inputs + _DIFF_SCENARIOS
+
+
+_QUANTITIES = ["0", "1", "1/2", "1/3", "1/4", "3/4", "2", "0.5", "5/8"]
+_BASES = ["total", "explicit", "fraction", "equal_split", "remainder"]
+_STATES = ["add", "already_present", "withheld", "none"]
+
+
+def _set_after(item: dict[str, Any], steps: list[Any], rng: random.Random) -> None:
+    pids = sorted({i["portion_id"] for s in steps for i in s["items"]})
+    item["provenance"]["after_portions"] = rng.sample(pids, min(len(pids), 2))
+
+
+def _trim_quote(item: dict[str, Any], steps: list[Any], rng: random.Random) -> None:
+    quote = item["evidence"][0]["quote"]
+    item["evidence"][0]["quote"] = quote[1:] or "zzz"
+
+
+def _copy_item(item: dict[str, Any], steps: list[Any], rng: random.Random) -> None:
+    rng.choice(steps)["items"].append(copy.deepcopy(item))
+
+
+_ITEM_EDITS: list[Callable[[dict[str, Any], list[Any], random.Random], None]] = [
+    lambda i, _, r: i.update(quantity=r.choice(_QUANTITIES)),
+    lambda i, _, r: i["provenance"].update(basis=r.choice(_BASES)),
+    lambda i, _, r: i["provenance"].update(
+        fraction=r.choice([None, *_QUANTITIES[1:5]])
+    ),
+    _set_after,
+    lambda i, _, r: i.update(stated=not i["stated"]),
+    _trim_quote,
+    lambda i, _, r: i.update(portion_id=r.choice(["p1", "p2", "p3", "p9"])),
+    _copy_item,
+    lambda i, _, r: i.update(unit=r.choice([None, "cup", "g", i["unit"]])),
+]
+
+
+def _mutate(output: dict[str, Any], rng: random.Random) -> dict[str, Any]:
+    """One random structural edit; callers drop results that fail the schema."""
+    output = copy.deepcopy(output)
+    if not output["steps"]:
+        return output
+    step = rng.choice(output["steps"])
+    choice = rng.randrange(len(_ITEM_EDITS) + 3)
+    if not step["items"] or choice == 0:
+        step["state"] = rng.choice(_STATES)
+    elif choice == 1:
+        step["warnings"] = rng.choice([[], ["quantity_conflict"], ["optional"]])
+    elif choice == 2:
+        step["items"].remove(rng.choice(step["items"]))
+    else:
+        _ITEM_EDITS[choice - 3](rng.choice(step["items"]), output["steps"], rng)
+    return output
+
+
+def _mutations() -> list[tuple[str, dict[str, Any], Case]]:
+    rng = random.Random(709)
+    found = []
+    base = _diff_inputs()
+    for n in range(600):
+        name, output, case = base[n % len(base)]
+        mutated = _mutate(output, rng)
+        for _ in range(rng.randrange(2)):
+            mutated = _mutate(mutated, rng)
+        if not _validate(mutated, OUTPUT_SCHEMA):
+            found.append((f"{name}-m{n}", mutated, case))
+    return found
+
+
+def _assert_validator_agrees(output: dict[str, Any], case: Case) -> None:
+    expected = _output_rule_errors(output, case)
+    outcome = validate_step_annotations(parse_snapshot(case.snapshot), output)
+    rejected = [k for k in ("step_list", "reference") if expected[k]]
+    if rejected:
+        assert isinstance(outcome, RejectedOutput), outcome
+        assert {r.code for r in outcome.reasons} == set(rejected)
+        return
+    assert isinstance(outcome, ValidatedAnnotations), outcome
+    actual: dict[str, list[str]] = {k: [] for k in RULE_LABELS}
+    for failure in outcome.failures:
+        actual[failure.rule].append(failure.portion_id or failure.step_ref)
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    ("output", "case"),
+    [pytest.param(o, c, id=n) for n, o, c in _diff_inputs()],
+)
+def test_validator_agrees_with_the_reference_checks(
+    output: dict[str, Any], case: Case
+) -> None:
+    _assert_validator_agrees(output, case)
+
+
+def test_validator_agrees_with_the_reference_checks_on_mutations() -> None:
+    mutations = _mutations()
+    assert len(mutations) > 300
+    for name, output, case in mutations:
+        try:
+            _assert_validator_agrees(output, case)
+        except AssertionError as exc:
+            raise AssertionError(f"{name}: {exc}") from exc
