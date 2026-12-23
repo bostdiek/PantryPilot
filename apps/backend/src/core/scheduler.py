@@ -5,12 +5,13 @@ Manages scheduled jobs for:
 - 90-day chat message retention cleanup (daily at 3 AM UTC)
 - 1-hour AI draft expiration cleanup (every 15 minutes)
 - Expired chat deletion marker cleanup (every 15 minutes)
+- 30-day step annotation proposal history cleanup (daily at 3:30 AM UTC)
 """
 
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import (  # type: ignore[import-untyped]
     AsyncIOScheduler,
@@ -23,6 +24,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crud.ai_drafts import cleanup_expired_drafts
+from crud.step_annotation_proposals import purge_expired_proposals
 from dependencies.db import AsyncSessionLocal
 from models.chat_conversations import ChatConversation, DeletedChatConversation
 from models.chat_messages import ChatMessage
@@ -31,6 +33,8 @@ from services.chat_title_generator import generate_conversation_title
 
 
 logger = logging.getLogger(__name__)
+
+STEP_ANNOTATION_PROPOSAL_RETENTION = timedelta(days=30)
 
 scheduler: AsyncIOScheduler | None = None
 
@@ -211,6 +215,20 @@ async def run_deleted_chat_cleanup() -> None:
         logger.error("Deleted chat cleanup failed: %s", e, exc_info=True)
 
 
+async def run_step_annotation_proposal_cleanup() -> None:
+    """Delete superseded and failed step annotation proposals after 30 days."""
+    try:
+        async with AsyncSessionLocal() as db:
+            deleted = await purge_expired_proposals(
+                db, older_than=datetime.now(UTC) - STEP_ANNOTATION_PROPOSAL_RETENTION
+            )
+            await db.commit()
+            if deleted > 0:
+                logger.info("Step annotation proposal cleanup: %d deleted", deleted)
+    except Exception as e:
+        logger.error("Step annotation proposal cleanup failed: %s", e, exc_info=True)
+
+
 def setup_scheduler() -> AsyncIOScheduler:
     """Initialize APScheduler with all background jobs.
 
@@ -219,6 +237,7 @@ def setup_scheduler() -> AsyncIOScheduler:
     - Chat cleanup: Daily at 3:00 AM UTC (90-day retention)
     - Draft cleanup: Every 15 minutes (1-hour expiration)
     - Deleted chat cleanup: Every 15 minutes (2-hour retention)
+    - Step annotation proposal cleanup: Daily at 3:30 AM UTC (30-day retention)
     """
     global scheduler
     scheduler = AsyncIOScheduler(timezone="UTC")
@@ -258,9 +277,18 @@ def setup_scheduler() -> AsyncIOScheduler:
         replace_existing=True,
     )
 
+    scheduler.add_job(
+        run_step_annotation_proposal_cleanup,
+        trigger=CronTrigger(hour=3, minute=30),
+        id="cleanup_step_annotation_proposals",
+        name="30-day step annotation proposal history cleanup",
+        replace_existing=True,
+    )
+
     logger.info(
         "Scheduler configured: title generation (10 min), "
-        "chat cleanup (daily 3 AM), draft and deleted chat cleanup (15 min)"
+        "chat cleanup (daily 3 AM), draft and deleted chat cleanup (15 min), "
+        "step annotation proposal cleanup (daily 3:30 AM)"
     )
     return scheduler
 

@@ -1,6 +1,8 @@
 """Integration tests for the recipes API endpoints."""
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
 from fastapi import status
@@ -68,6 +70,10 @@ class _IngredientSession:
 
     async def flush(self) -> None:
         return None
+
+    @asynccontextmanager
+    async def begin_nested(self) -> AsyncIterator[None]:
+        yield
 
 
 def test_given_recipe_mapping_when_searching_then_preserves_column_contract() -> None:
@@ -370,3 +376,22 @@ async def test_ingredient_lookup_is_strictly_user_scoped() -> None:
     assert "ingredient_names.user_id =" in compiled
     assert "ingredient_names.user_id IS NULL" not in compiled
     assert ingredient.user_id == user_id
+
+
+@pytest.mark.asyncio
+async def test_overflowing_quantity_is_a_validation_error(
+    async_client: AsyncClient,
+) -> None:
+    """Test a quantity that parses to infinity returns 422, not 500."""
+    response = await async_client.post(
+        "/api/v1/recipes/",
+        content=(
+            '{"title": "Overflow", "prep_time_minutes": 1, "cook_time_minutes": 1,'
+            ' "serving_min": 1, "instructions": ["Mix."], "category": "dinner",'
+            ' "ingredients": [{"name": "salt", "quantity_value": 1e999}]}'
+        ),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["success"] is False

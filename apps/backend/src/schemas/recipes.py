@@ -61,7 +61,12 @@ class IngredientBase(BaseModel):
 class IngredientIn(IngredientBase):
     """Request model for creating/updating an ingredient."""
 
-    pass
+    quantity_value: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description="Numeric quantity (non-negative and finite)",
+    )
 
 
 class IngredientOut(IngredientBase):

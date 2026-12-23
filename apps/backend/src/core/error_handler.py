@@ -9,6 +9,7 @@ This module provides:
 
 import json
 import logging
+import math
 import sys
 import uuid
 from contextvars import ContextVar
@@ -229,6 +230,17 @@ class ExceptionNormalizationMiddleware(BaseHTTPMiddleware):
             return await global_exception_handler(request, exc)
 
 
+def _json_safe(value: Any) -> Any:
+    """Replace non-finite floats, which JSON can't encode, with their text."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def _build_error_response(
     *,
     correlation_id: str,
@@ -318,6 +330,8 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
             validation_details = exc.errors() if hasattr(exc, "errors") else None
         except Exception:  # pragma: no cover - defensive
             validation_details = None
+        if validation_details is not None:
+            validation_details = _json_safe(validation_details)
 
         return _build_error_response(
             correlation_id=correlation_id,

@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Recipe } from '../../types/Recipe';
@@ -13,8 +19,19 @@ const baseRecipe: Recipe = {
   title: 'Spaghetti',
   description: 'Classic pasta',
   ingredients: [
-    { name: 'Pasta', quantity_value: 200, quantity_unit: 'g' },
-    { name: 'Tomato', prep: { method: 'chopped' } },
+    {
+      name: 'Pasta',
+      quantity_value: 200,
+      quantity_unit: 'g',
+      prep: { size_descriptor: '' },
+    },
+    {
+      name: 'Tomato',
+      quantity_value: 0.1,
+      quantity_unit: '',
+      prep: { method: 'chopped' },
+    },
+    { name: 'Salt', quantity_unit: null },
   ],
   instructions: ['Boil water', 'Cook pasta'],
   prep_time_minutes: 5,
@@ -110,7 +127,7 @@ describe('RecipesEditPage', () => {
     });
     await user.click(screen.getByRole('button', { name: /add ingredient/i }));
     const ingredientNames = screen.getAllByPlaceholderText(/e\.g\., Onion/i);
-    fireEvent.change(ingredientNames[2], { target: { value: 'Garlic' } });
+    fireEvent.change(ingredientNames[3], { target: { value: 'Garlic' } });
     await user.click(screen.getByRole('button', { name: /add step/i }));
     fireEvent.change(screen.getAllByPlaceholderText(/Step \d+/i)[2], {
       target: { value: 'Simmer with garlic' },
@@ -123,7 +140,7 @@ describe('RecipesEditPage', () => {
     render(<RecipesEditPage />);
 
     expect(screen.getByLabelText(/recipe name/i)).toHaveValue('Unsaved soup');
-    expect(screen.getAllByPlaceholderText(/e\.g\., Onion/i)[2]).toHaveValue(
+    expect(screen.getAllByPlaceholderText(/e\.g\., Onion/i)[3]).toHaveValue(
       'Garlic'
     );
     expect(
@@ -160,18 +177,44 @@ describe('RecipesEditPage', () => {
       ...baseRecipe,
       title: 'Spaghetti Bolognese',
     });
-    await user.click(submit);
+    await act(async () => user.click(submit));
 
     // Called with mapped payload
     expect(mockUpdateRecipe).toHaveBeenCalled();
     const [, payload] = mockUpdateRecipe.mock.calls[0];
     expect(payload.title).toBe('Spaghetti Bolognese');
-    // Ingredients mapped: quantity_unit becomes undefined when empty
-    const pasta = payload.ingredients.find((i: any) => i.name === 'Pasta');
-    expect(pasta.quantity_value).toBe(250);
+    expect(payload.ingredients).toMatchObject([
+      { name: 'Pasta', quantity_value: 250, prep: { size_descriptor: '' } },
+      { name: 'Tomato', quantity_unit: '' },
+      { name: 'Salt', quantity_unit: null },
+    ]);
 
     // Navigates back to detail
     expect(mockNavigate).toHaveBeenCalledWith('/recipes/r1');
+  });
+
+  it('does not resubmit ingredients with blank and null units on a title-only edit', async () => {
+    const user = userEvent.setup();
+    render(<RecipesEditPage />);
+    fireEvent.change(screen.getByLabelText(/recipe name/i), {
+      target: { value: 'Renamed spaghetti' },
+    });
+    mockUpdateRecipe.mockResolvedValue({
+      ...baseRecipe,
+      title: 'Renamed spaghetti',
+    });
+
+    await act(async () =>
+      user.click(screen.getByRole('button', { name: /update recipe/i }))
+    );
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith('/recipes/r1')
+    );
+
+    const [id, payload] = mockUpdateRecipe.mock.calls[0];
+    expect(id).toBe('r1');
+    expect(payload.title).toBe('Renamed spaghetti');
+    expect(payload).not.toHaveProperty('ingredients');
   });
 
   it.each(['account-a', 'account-b'])(

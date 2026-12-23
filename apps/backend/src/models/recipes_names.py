@@ -61,7 +61,11 @@ class Recipe(Base):
     )
 
     # Relationships
-    recipeingredients = relationship("RecipeIngredient", back_populates="recipe")
+    recipeingredients = relationship(
+        "RecipeIngredient",
+        back_populates="recipe",
+        order_by="[RecipeIngredient.position, RecipeIngredient.id]",
+    )
     user = relationship("User", back_populates="recipes")
     chat_conversations: Mapped[list["ChatConversation"]] = relationship(
         "ChatConversation",
