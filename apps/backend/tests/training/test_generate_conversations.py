@@ -7,6 +7,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from training.generate_conversations import (
@@ -299,6 +300,57 @@ class TestConversationGeneratorLogin:
 @pytest.mark.asyncio
 class TestConversationGeneratorSendMessage:
     """Test message sending and streaming."""
+
+    @pytest.mark.parametrize("explicit_id", [False, True])
+    async def test_authorizes_first_message_only(self, explicit_id):
+        requests: list[httpx.Request] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            if request.url.path.endswith("/creation-authorization"):
+                return httpx.Response(200, json={"creation_authorization": "lease"})
+            return httpx.Response(
+                200,
+                text='data: {"event":"message.delta","data":{"delta":"Hello"}}\n\n',
+            )
+
+        generator = ConversationGenerator()
+        generator.tokens["test"] = "token"
+        conversation_id = str(uuid4()) if explicit_id else None
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            first = await generator.send_chat_message(
+                client,
+                "test",
+                "First",
+                conversation_id,
+                create_conversation=explicit_id,
+            )
+            second = await generator.send_chat_message(
+                client, "test", "Second", first.conversation_id
+            )
+
+        assert first.error is None
+        assert second.error is None
+        assert len(requests) == 3
+        assert requests[0].url.path.endswith("/creation-authorization")
+        assert json.loads(requests[1].content)["creation_authorization"] == "lease"
+        assert "creation_authorization" not in json.loads(requests[2].content)
+        assert first.conversation_id == second.conversation_id
+
+    async def test_authorization_failure_does_not_send_stream(self):
+        requests: list[httpx.Request] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(429, text="rate limited")
+
+        generator = ConversationGenerator()
+        generator.tokens["test"] = "token"
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            result = await generator.send_chat_message(client, "test", "First")
+
+        assert result.error is not None and "429" in result.error
+        assert len(requests) == 1
 
     async def test_send_without_authentication(self):
         """Should fail gracefully if not authenticated"""
@@ -883,6 +935,39 @@ class TestGenerateSingleTurnConversations:
 @pytest.mark.asyncio
 class TestGenerateMultiTurnConversations:
     """Test multi-turn conversation generation."""
+
+    async def test_authorizes_only_first_turn_of_each_scenario(self, mock_sleep):
+        generator = ConversationGenerator()
+        calls: list[dict] = []
+
+        async def mock_send(*args, **kwargs):
+            calls.append(kwargs)
+            return ConversationResult(
+                persona="veggie_val",
+                conversation_id=kwargs["conversation_id"],
+                query="test",
+                response_text="response",
+            )
+
+        with (
+            patch(
+                "training.generate_conversations.get_conversation_scenarios",
+                return_value=[["first", "second"]],
+            ),
+            patch(
+                "training.generate_conversations.format_query",
+                side_effect=lambda query, _persona: query,
+            ),
+            patch.object(
+                generator, "send_chat_message_with_retry", side_effect=mock_send
+            ),
+        ):
+            await generator.generate_multi_turn_conversations(
+                AsyncMock(), "veggie_val", num_conversations=1
+            )
+
+        assert [call["create_conversation"] for call in calls] == [True, False]
+        assert calls[0]["conversation_id"] == calls[1]["conversation_id"]
 
     async def test_generates_multi_turn_conversations(self, mock_sleep):
         """Should generate multi-turn conversations from scenarios."""

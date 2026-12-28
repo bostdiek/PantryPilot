@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from core.config import get_settings
+from models.recipe_ingredients import RecipeIngredient
+from models.recipes_names import Recipe
 from services.ai.model_factory import (
     get_current_embedding_model_name,
     get_embedding_client,
@@ -17,7 +22,10 @@ from services.context_generator import generate_recipe_context
 
 
 if TYPE_CHECKING:
-    from models.recipes_names import Recipe
+    from collections.abc import Sequence
+    from uuid import UUID
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +35,61 @@ EMBEDDING_DIMENSIONS = 768
 
 # Timeout for embedding API calls (seconds)
 EMBEDDING_TIMEOUT_SECONDS = 30
+
+
+def recipe_embedding_inputs(
+    recipe: Recipe, ingredients: Sequence[RecipeIngredient]
+) -> tuple[object, ...]:
+    """Return every recipe field the embedding text and context are built from."""
+    return (
+        recipe.name,
+        recipe.description,
+        recipe.ethnicity,
+        recipe.course_type,
+        recipe.difficulty,
+        recipe.prep_time_minutes,
+        recipe.cook_time_minutes,
+        tuple(recipe.instructions or ()),
+        tuple(
+            ri.ingredient.ingredient_name if ri.ingredient else None
+            for ri in ingredients
+        ),
+    )
+
+
+async def publish_recipe_embedding(
+    db: AsyncSession,
+    recipe_id: UUID,
+    expected_inputs: tuple[object, ...],
+    generated: tuple[str, list[float], str],
+) -> bool:
+    """Stage an embedding only if its inputs still match the locked recipe."""
+    current = (
+        await db.execute(
+            select(Recipe)
+            .where(Recipe.id == recipe_id)
+            .options(
+                selectinload(Recipe.recipeingredients).selectinload(
+                    RecipeIngredient.ingredient
+                )
+            )
+            .with_for_update(of=Recipe)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if current is None or (
+        recipe_embedding_inputs(current, current.recipeingredients) != expected_inputs
+    ):
+        return False
+
+    context, embedding, model_name = generated
+    now = datetime.now(UTC)
+    current.search_context = context
+    current.search_context_generated_at = now
+    current.embedding = embedding
+    current.embedding_model = model_name
+    current.embedding_generated_at = now
+    return True
 
 
 def _is_azure_provider() -> bool:

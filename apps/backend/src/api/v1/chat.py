@@ -41,18 +41,23 @@ from core.observability import (
     get_tracer,
     record_product_telemetry_event,
 )
-from core.ratelimit import check_rate_limit
+from core.ratelimit import check_chat_creation_rate_limit, check_rate_limit
+from core.security import (
+    CHAT_CREATION_AUTHORIZATION_EXPIRATION,
+    generate_chat_creation_authorization,
+    verify_chat_creation_authorization,
+)
 from crud.user_preferences import UserPreferencesCRUD
 from dependencies.auth import check_resource_access, get_current_user
 from dependencies.db import get_db
-from models.chat_conversations import ChatConversation
+from models.chat_conversations import ChatConversation, DeletedChatConversation
 from models.chat_messages import ChatMessage
 from models.chat_pending_actions import ChatPendingAction
 from models.chat_tool_calls import ChatToolCall
 from models.recipe_ingredients import RecipeIngredient
 from models.recipes_names import Recipe
 from models.users import User
-from schemas.chat_content import TextBlock
+from schemas.chat_content import AssistantMessage, MealProposalBlock, TextBlock
 from schemas.chat_streaming import (
     ChatSseEvent,
     ChatStreamRequest,
@@ -381,6 +386,11 @@ def _extract_model_metadata(agent_result: object | None) -> tuple[str, str | Non
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 logger = logging.getLogger(__name__)
+DELETED_CHAT_RETENTION = timedelta(
+    seconds=CHAT_CREATION_AUTHORIZATION_EXPIRATION
+) + timedelta(hours=1)
+MISSING_CHAT_DELETE_LIMIT = 100
+MISSING_CHAT_DELETE_WINDOW = timedelta(hours=1)
 
 # Initialize tracer for custom spans
 _tracer = get_tracer(__name__)
@@ -842,6 +852,28 @@ async def select_recipe_conversation(
     return _conversation_summary(conversation, recipe)
 
 
+async def _enforce_missing_chat_delete_limit(db: AsyncSession, user_id: UUID) -> None:
+    recent = await db.scalar(
+        select(func.count())
+        .select_from(DeletedChatConversation)
+        .where(
+            DeletedChatConversation.user_id == user_id,
+            DeletedChatConversation.deleted_at
+            >= datetime.now(UTC) - MISSING_CHAT_DELETE_WINDOW,
+        )
+    )
+    if recent is None:
+        raise RuntimeError("Could not count recent conversation deletions")
+    if recent >= MISSING_CHAT_DELETE_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=("Too many missing conversation deletions. Please try again later."),
+            headers={
+                "Retry-After": str(int(MISSING_CHAT_DELETE_WINDOW.total_seconds()))
+            },
+        )
+
+
 @router.delete(
     "/conversations/{conversation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -850,6 +882,7 @@ async def select_recipe_conversation(
         "Delete a conversation and all its messages. "
         "Requires the conversation to belong to the authenticated user."
     ),
+    dependencies=[Depends(check_rate_limit)],
 )
 async def delete_conversation(
     conversation_id: UUID,
@@ -857,6 +890,7 @@ async def delete_conversation(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> None:
     """Delete a conversation and all its messages via cascade delete."""
+    await _lock_chat_owner(db, current_user.id)
     # Verify conversation exists and belongs to user
     query = select(ChatConversation).where(
         ChatConversation.id == conversation_id,
@@ -865,7 +899,19 @@ async def delete_conversation(
     result = await db.execute(query)
     conversation = result.scalars().one_or_none()
 
+    deleted = await db.get(DeletedChatConversation, (current_user.id, conversation_id))
+    if deleted is None:
+        if conversation is None:
+            await _enforce_missing_chat_delete_limit(db, current_user.id)
+        db.add(
+            DeletedChatConversation(
+                user_id=current_user.id,
+                conversation_id=conversation_id,
+                expires_at=datetime.now(UTC) + DELETED_CHAT_RETENTION,
+            )
+        )
     if conversation is None:
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Conversation not found",
@@ -1243,13 +1289,70 @@ def _generate_conversation_title() -> str:
     return now.strftime("Chat started %b %d, %Y at %I:%M %p")
 
 
+async def _lock_chat_owner(db: AsyncSession, user_id: UUID) -> None:
+    """Serialize creation and deletion, including requests for absent IDs."""
+    await db.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/creation-authorization",
+    dependencies=[Depends(check_chat_creation_rate_limit)],
+    description=(
+        "Obtain a short-lived authorization before streaming the first message "
+        "of a client-created conversation."
+    ),
+)
+async def authorize_conversation_creation(
+    conversation_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, str]:
+    """Authorize a short-lived creation request before the stream is dispatched."""
+    await _lock_chat_owner(db, current_user.id)
+    if await db.get(DeletedChatConversation, (current_user.id, conversation_id)):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
+    existing = await db.execute(
+        select(ChatConversation).where(ChatConversation.id == conversation_id)
+    )
+    conversation = existing.scalars().one_or_none()
+    if conversation is not None:
+        conversation = check_resource_access(
+            conversation,
+            current_user,
+            allow_admin_override=False,
+            not_found_message="Conversation not found",
+        )
+        if conversation.recipe_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Recipe conversations cannot be created through this endpoint.",
+            )
+    authorization = generate_chat_creation_authorization(
+        current_user.id, conversation_id
+    )
+    await db.commit()
+    return {"creation_authorization": authorization}
+
+
 async def _get_or_create_conversation(
     db: AsyncSession,
     *,
     conversation_id: UUID,
     current_user: User,
     title: str | None = None,
+    creation_authorization: str | None = None,
 ) -> ChatConversation:
+    await _lock_chat_owner(db, current_user.id)
+    if await db.get(DeletedChatConversation, (current_user.id, conversation_id)):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
     result = await db.execute(
         select(ChatConversation).where(ChatConversation.id == conversation_id)
     )
@@ -1262,6 +1365,21 @@ async def _get_or_create_conversation(
             not_found_message="Conversation not found",
         )
 
+    if not creation_authorization:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Unable to start this conversation. If you're using an older app "
+                "version, reload the page and try again."
+            ),
+        )
+    if not verify_chat_creation_authorization(
+        creation_authorization, current_user.id, conversation_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Conversation creation authorization is invalid or expired.",
+        )
     conversation = ChatConversation(
         id=conversation_id,
         user_id=current_user.id,
@@ -1422,6 +1540,66 @@ def _truncate_large_fields_for_sse(
         sse_safe_result["recipes"] = f"({total} recipes found)"
 
     return sse_safe_result
+
+
+def _proposal_recipe_uuid(value: object) -> UUID | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
+def _discard_unvalidated_recipe_proposals(
+    message: AssistantMessage, tool_blocks: list[dict[str, Any]]
+) -> None:
+    validated = {
+        (block.get("date"), recipe_id)
+        for block in tool_blocks
+        if block.get("type") == "meal_proposal"
+        and isinstance((recipe := block.get("existing_recipe")), dict)
+        and (recipe_id := _proposal_recipe_uuid(recipe.get("id"))) is not None
+    }
+    discarded = [
+        block
+        for block in message.blocks
+        if isinstance(block, MealProposalBlock) and block.existing_recipe is not None
+    ]
+    message.blocks = [block for block in message.blocks if block not in discarded]
+    if any(
+        (block.date, _proposal_recipe_uuid(block.existing_recipe.id)) not in validated
+        for block in discarded
+        if block.existing_recipe is not None
+    ):
+        logger.info("meal_proposal_validation_rejected reason=unvalidated_output")
+        message.blocks.append(
+            TextBlock(
+                type="text",
+                text="I couldn't validate that recipe. Ask me to find an alternative.",
+            )
+        )
+
+
+def _add_rejected_proposal_fallback(
+    message: AssistantMessage, tool_blocks: list[dict[str, Any]], rejected: bool
+) -> None:
+    if not rejected or any(
+        block.get("type") == "meal_proposal" for block in tool_blocks
+    ):
+        return
+    if any(
+        not isinstance(block, TextBlock)
+        or (block.text.strip() and block.text != "Unable to parse agent response.")
+        for block in message.blocks
+    ):
+        return
+    message.blocks = [
+        TextBlock(
+            type="text",
+            text="I couldn't propose that meal. Ask me to find an alternative.",
+        )
+    ]
 
 
 def _extract_interactive_blocks_from_tool_result(
@@ -1789,6 +1967,10 @@ async def cancel_chat_action(
     "/conversations/{conversation_id}/messages/stream",
     response_class=StreamingResponse,
     dependencies=[Depends(check_rate_limit)],
+    description=(
+        "Stream a reply. New conversations require a creation authorization; "
+        "existing conversations do not."
+    ),
 )
 async def stream_chat_message(  # noqa: C901
     conversation_id: UUID,
@@ -1806,6 +1988,7 @@ async def stream_chat_message(  # noqa: C901
         conversation_id=conversation_id,
         current_user=current_user,
         title=payload.title,
+        creation_authorization=payload.creation_authorization,
     )
 
     recipe_context = None
@@ -1864,6 +2047,7 @@ async def stream_chat_message(  # noqa: C901
         tool_emitted_blocks: list[dict[str, Any]] = []
         failed_tool_results = 0
         successful_tool_results = 0
+        proposal_rejected = False
         yield ChatSseEvent(
             event="status",
             conversation_id=conversation_id,
@@ -1957,6 +2141,11 @@ async def stream_chat_message(  # noqa: C901
                         if isinstance(agent_event, FunctionToolResultEvent):
                             if is_failure_result(agent_event.part.content):
                                 failed_tool_results += 1
+                                if agent_event.part.content["error_code"] in {
+                                    "recipe_unavailable",
+                                    "invalid_meal_proposal",
+                                }:
+                                    proposal_rejected = True
                             else:
                                 successful_tool_results += 1
                         if emitted_blocks:
@@ -1973,6 +2162,10 @@ async def stream_chat_message(  # noqa: C901
                     raw_output = agent_result
 
                 message = normalize_agent_output(raw_output)
+                _discard_unvalidated_recipe_proposals(message, tool_emitted_blocks)
+                _add_rejected_proposal_fallback(
+                    message, tool_emitted_blocks, proposal_rejected
+                )
                 if deps.failed_tools and not any(
                     isinstance(block, TextBlock)
                     and block.text.strip()

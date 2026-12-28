@@ -294,7 +294,7 @@ export interface ActionResponse {
  */
 export interface ChatStreamCallbacks {
   /** Called when status event received (e.g., 'thinking', 'processing') */
-  onStatus?: (status: string, detail?: string) => void;
+  onStatus?: (status: string, detail?: string, messageId?: string) => void;
   /** Called when text delta received (incremental text) */
   onDelta?: (delta: string, messageId: string) => void;
   /** Called when content blocks appended */
@@ -302,7 +302,7 @@ export interface ChatStreamCallbacks {
   /** Called when message is complete */
   onComplete?: (messageId: string) => void;
   /** Called on error */
-  onError?: (errorCode: string, detail: string) => void;
+  onError?: (errorCode: string, detail: string, messageId?: string) => void;
   /** Called when stream is done */
   onDone?: () => void;
   /** Called when tool operation starts */

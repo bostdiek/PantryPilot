@@ -501,32 +501,31 @@ export const AddByPhotoModal: FC<AddByPhotoModalProps> = ({
         </div>
 
         {/* File selection buttons (camera + file chooser) */}
-        {selectedFiles.length === 0 ? (
-          <div
-            className={`${
-              isMobile ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-2'
-            }`}
+        <div
+          className={`${
+            isMobile ? 'flex flex-col gap-2' : 'grid grid-cols-2 gap-2'
+          }`}
+        >
+          <Button
+            variant="primary"
+            onClick={handleCameraButtonClick}
+            disabled={isLoading}
+            className="min-h-[48px] w-full min-w-[48px] text-lg"
+            aria-label="Take photo with camera"
           >
-            <Button
-              variant="primary"
-              onClick={handleCameraButtonClick}
-              disabled={isLoading}
-              className="min-h-[48px] w-full min-w-[48px] text-lg"
-              aria-label="Take photo with camera"
-            >
-              📷 Take Photo
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={handleButtonClick}
-              disabled={isLoading}
-              className="min-h-[48px] w-full min-w-[48px] text-lg"
-              aria-label="Open file chooser"
-            >
-              📁 Browse Files
-            </Button>
-          </div>
-        ) : (
+            📷 Take Photo
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={handleButtonClick}
+            disabled={isLoading}
+            className="min-h-[48px] w-full min-w-[48px] text-lg"
+            aria-label="Open file chooser"
+          >
+            📁 Browse Files
+          </Button>
+        </div>
+        {selectedFiles.length > 0 && (
           <div className="space-y-3">
             {/* File list header with summary */}
             <div className="flex items-center justify-between rounded-md border border-gray-200 bg-gray-50 p-3">
@@ -539,9 +538,6 @@ export const AddByPhotoModal: FC<AddByPhotoModalProps> = ({
               </div>
               {!isLoading && (
                 <div className="flex space-x-2">
-                  <Button variant="ghost" size="sm" onClick={handleButtonClick}>
-                    Add More
-                  </Button>
                   <Button variant="ghost" size="sm" onClick={handleClearAll}>
                     Clear All
                   </Button>

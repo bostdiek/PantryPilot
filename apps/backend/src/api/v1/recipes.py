@@ -19,6 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from crud.step_annotation_proposals import sync_recipe_source_binding
+from crud.step_annotation_source import normalize_ingredient_prep
 from dependencies.auth import (
     check_resource_access,
     check_resource_write_access,
@@ -42,7 +44,11 @@ from schemas.recipes import (
     RecipeUpdate,
 )
 from services.deduplication_service import check_recipe_duplicate
-from services.embedding_service import generate_recipe_embedding
+from services.embedding_service import (
+    generate_recipe_embedding,
+    publish_recipe_embedding,
+    recipe_embedding_inputs,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -159,7 +165,7 @@ async def create_recipe(
 
         # Process ingredients
         recipe_ingredients = []
-        for ing_data in recipe_data.ingredients:
+        for position, ing_data in enumerate(recipe_data.ingredients):
             # Check if ingredient already exists by name for this user
             # Use case-insensitive matching to align with the unique index
             # on (user_id, LOWER(ingredient_name))
@@ -200,6 +206,7 @@ async def create_recipe(
                 quantity_unit=ing_data.quantity_unit,
                 prep=prep_data,
                 is_optional=ing_data.is_optional,
+                position=position,
             )
             db.add(recipe_ingredient)
             recipe_ingredients.append(recipe_ingredient)
@@ -221,6 +228,10 @@ async def create_recipe(
                 f"Failed to generate embedding for recipe {new_recipe.id}: {e}"
             )
             # Continue without embedding - can backfill later
+
+        # The new recipe is invisible to other transactions until commit, so it
+        # needs no row lock before binding its source.
+        await _bind_saved_recipe_source(db, new_recipe.id)
 
         # Commit all changes
         await db.commit()
@@ -281,6 +292,16 @@ async def create_recipe(
         ) from e
 
 
+async def _bind_saved_recipe_source(db: AsyncSession, recipe_id: UUIDType) -> None:
+    """Keep step annotation proposals bound to the source being saved.
+
+    Call after every source change in the save transaction and before commit.
+    Proposals for a different source are superseded in the same transaction.
+    Callers of an existing recipe must hold its row lock.
+    """
+    await sync_recipe_source_binding(db, recipe_id)
+
+
 def _recipe_to_response(
     recipe: Recipe, ingredients: list[RecipeIngredient]
 ) -> RecipeOut:
@@ -338,34 +359,14 @@ def _recipe_to_response(
         "ingredients": [],
     }
 
-    # Sanitize ingredient prep dicts to match the Pydantic model shape.
     for ri in ingredients:
-        prep_raw: Any = ri.prep or {}
-        # Support older keys like `size_unit` by mapping them to `size_descriptor`.
-        if isinstance(prep_raw, dict):
-            method = prep_raw.get("method")
-            size_descriptor = prep_raw.get("size_descriptor") or prep_raw.get(
-                "size_unit"
-            )
-            prep_out = (
-                None
-                if (method is None and size_descriptor is None)
-                else {
-                    "method": method,
-                    "size_descriptor": size_descriptor,
-                }
-            )
-        else:
-            # If the DB stored something unexpected, avoid passing extras to Pydantic
-            prep_out = None
-
         response_data["ingredients"].append(
             {
                 "id": ri.id,
                 "name": ri.ingredient.ingredient_name,
                 "quantity_value": ri.quantity_value,
                 "quantity_unit": ri.quantity_unit,
-                "prep": prep_out,
+                "prep": normalize_ingredient_prep(ri.prep),
                 "is_optional": ri.is_optional,
             }
         )
@@ -408,16 +409,16 @@ async def _get_or_create_ingredient(
 
     if not ingredient:
         try:
-            # Try to create new ingredient
-            ingredient = Ingredient(
-                id=uuid.uuid4(), user_id=user_id, ingredient_name=name
-            )
-            db.add(ingredient)
-            await db.flush()
+            # A savepoint keeps a concurrent-duplicate conflict from rolling
+            # back the caller's earlier changes and the recipe lock.
+            async with db.begin_nested():
+                ingredient = Ingredient(
+                    id=uuid.uuid4(), user_id=user_id, ingredient_name=name
+                )
+                db.add(ingredient)
+                await db.flush()
         except IntegrityError:
             # Another process created the same ingredient concurrently
-            # Rollback and retry the lookup
-            await db.rollback()
             result = await db.execute(stmt)
             ingredient = result.scalars().first()
             if not ingredient:
@@ -463,7 +464,7 @@ async def _replace_recipe_ingredients(
     )
 
     new_ris: list[RecipeIngredient] = []
-    for ing in ingredients_data:
+    for position, ing in enumerate(ingredients_data):
         ingredient = await _get_or_create_ingredient(db, ing.name, user_id)
 
         ri = RecipeIngredient(
@@ -478,6 +479,7 @@ async def _replace_recipe_ingredients(
                 "size_descriptor": ing.prep.size_descriptor if ing.prep else None,
             },
             is_optional=ing.is_optional,
+            position=position,
         )
         db.add(ri)
         new_ris.append(ri)
@@ -725,7 +727,9 @@ async def update_recipe(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ApiResponse[RecipeOut]:
-    # Load existing recipe with ingredients
+    # Lock the recipe while loading it, so this edit, deletion, and proposal
+    # completion take the recipe lock first, and the edit applies to the
+    # latest committed state.
     stmt = (
         select(Recipe)
         .where(Recipe.id == recipe_id)
@@ -734,6 +738,7 @@ async def update_recipe(
                 RecipeIngredient.ingredient
             )
         )
+        .with_for_update(of=Recipe)
     )
     result = await db.execute(stmt)
     recipe = result.scalars().first()
@@ -746,37 +751,30 @@ async def update_recipe(
         forbidden_message="Not allowed to modify this recipe",
     )
 
+    ingredients = list(recipe.recipeingredients or [])
+    previous_inputs = recipe_embedding_inputs(recipe, ingredients)
     try:
         # Apply scalar updates
         _apply_scalar_updates(recipe, recipe_data)
 
         # If ingredients provided, replace associations
         if recipe_data.ingredients is not None:
-            await _replace_recipe_ingredients(
+            ingredients = await _replace_recipe_ingredients(
                 db, recipe, recipe_data.ingredients, current_user.id
             )
 
-        # Regenerate embeddings on significant updates
-        # (name, description, or ingredients)
-        if any(
-            [
-                recipe_data.title is not None,
-                recipe_data.description is not None,
-                recipe_data.ingredients is not None,
-            ]
-        ):
-            try:
-                context, embedding, model_name = await generate_recipe_embedding(recipe)
-                recipe.search_context = context
-                recipe.search_context_generated_at = datetime.now(UTC)
-                recipe.embedding = embedding
-                recipe.embedding_model = model_name
-                recipe.embedding_generated_at = datetime.now(UTC)
-            except Exception as e:
-                logger.warning(
-                    f"Failed to regenerate embedding for recipe {recipe.id}: {e}"
-                )
-                # Continue without embedding update
+        embedding_inputs_changed = (
+            recipe_embedding_inputs(recipe, ingredients) != previous_inputs
+        )
+        if embedding_inputs_changed:
+            # A cancelled refresh must leave a missing vector, not a stale one.
+            recipe.embedding = None
+            recipe.embedding_model = None
+            recipe.embedding_generated_at = None
+            recipe.search_context = None
+            recipe.search_context_generated_at = None
+
+        await _bind_saved_recipe_source(db, recipe.id)
 
         await db.commit()
         await db.refresh(recipe)
@@ -784,6 +782,19 @@ async def update_recipe(
         # Re-fetch ingredients relationships
         ingredients = list(recipe.recipeingredients or [])
         recipe_response = _recipe_to_response(recipe, ingredients)
+
+        # Regenerate the embedding whenever its inputs changed, so an edit that
+        # makes a concurrent refresh stale replaces it. A save that sends the
+        # title, description, or ingredients also retries an earlier failure.
+        if embedding_inputs_changed or any(
+            [
+                recipe_data.title is not None,
+                recipe_data.description is not None,
+                recipe_data.ingredients is not None,
+            ]
+        ):
+            await _refresh_recipe_embedding(db, recipe)
+
         return ApiResponse(
             success=True, data=recipe_response, message="Recipe updated successfully"
         )
@@ -802,6 +813,29 @@ async def update_recipe(
         ) from e
 
 
+async def _refresh_recipe_embedding(db: AsyncSession, recipe: Recipe) -> None:
+    """Regenerate a saved recipe's embedding without holding its lock.
+
+    The provider call runs outside any transaction. The result is written only
+    if the recipe inputs it was built from are still current, so a slower
+    refresh never overwrites the embedding of a newer edit. Failures are logged.
+    """
+    recipe_id = recipe.id
+    expected_inputs = recipe_embedding_inputs(recipe, recipe.recipeingredients)
+    await db.commit()
+    try:
+        generated = await generate_recipe_embedding(recipe)
+    except Exception as e:
+        logger.warning(f"Failed to regenerate embedding for recipe {recipe_id}: {e}")
+        return
+    try:
+        await publish_recipe_embedding(db, recipe_id, expected_inputs, generated)
+        await db.commit()
+    except Exception as e:
+        await db.rollback()
+        logger.warning(f"Failed to store embedding for recipe {recipe_id}: {e}")
+
+
 @router.delete(
     "/{recipe_id}",
     response_model=ApiResponse[None],
@@ -817,7 +851,8 @@ async def delete_recipe(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ApiResponse[None]:
-    stmt = select(Recipe).where(Recipe.id == recipe_id)
+    # Lock the recipe so deletion serializes with proposal completion and review.
+    stmt = select(Recipe).where(Recipe.id == recipe_id).with_for_update()
     result = await db.execute(stmt)
     recipe = result.scalars().first()
 

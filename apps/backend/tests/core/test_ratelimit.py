@@ -15,11 +15,46 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import HTTPException, Request
 
-from core.ratelimit import _get_client_identifier, check_rate_limit
+from core.ratelimit import (
+    _get_client_identifier,
+    check_chat_creation_rate_limit,
+    check_rate_limit,
+)
 
 
 class TestCheckRateLimit:
     """Tests for the check_rate_limit dependency."""
+
+    @pytest.mark.asyncio
+    async def test_creation_authorization_uses_independent_bounded_bucket(self) -> None:
+        request = MagicMock(spec=Request)
+        request.url.path = "/api/v1/chat/conversations/id/creation-authorization"
+        request.headers.get.return_value = None
+        request.client.host = "192.168.1.1"
+        settings = MagicMock()
+        settings.RATE_LIMIT_REQUESTS = 10
+        counts: dict[str, int] = {}
+
+        def limit(identifier: str) -> MagicMock:
+            counts[identifier] = counts.get(identifier, 0) + 1
+            return MagicMock(
+                allowed=counts[identifier] <= 10,
+                remaining=max(0, 10 - counts[identifier]),
+                reset=int(time.time() * 1000) + 30000,
+            )
+
+        limiter = MagicMock()
+        limiter.limit.side_effect = limit
+        with patch("core.ratelimit.get_ratelimiter", return_value=limiter):
+            for _ in range(10):
+                await check_chat_creation_rate_limit(request, settings)
+                await check_rate_limit(request, settings)
+            with pytest.raises(HTTPException) as limited:
+                await check_chat_creation_rate_limit(request, settings)
+
+        assert limited.value.status_code == 429
+        assert counts["192.168.1.1"] == 10
+        assert counts["chat-creation:192.168.1.1"] == 11
 
     @pytest.mark.asyncio
     async def test_check_rate_limit_allows_request_on_redis_error(self) -> None:

@@ -150,6 +150,9 @@ class _LookupDb:
     async def execute(self, _stmt: object) -> _LookupResult:
         return _LookupResult(self.value)
 
+    async def get(self, _model: object, _key: object) -> None:
+        return None
+
     def add(self, obj: object) -> None:
         self.added.append(obj)
 
@@ -243,6 +246,117 @@ class _ScriptedToolAgent:
         yield events()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_proposal_rejection_stream_fallback(
+    monkeypatch: pytest.MonkeyPatch, replacement: bool
+) -> None:
+    from api.v1 import chat
+
+    async def noop(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    async def general_conversation(
+        *_args: object, **_kwargs: object
+    ) -> SimpleNamespace:
+        return SimpleNamespace(recipe_id=None)
+
+    async def empty_history(*_args: object, **_kwargs: object) -> list[object]:
+        return []
+
+    class NoPreferences:
+        async def get_by_user_id(self, *_args: object) -> None:
+            return None
+
+    class NoMemory:
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        async def get_memory_document(self, *_args: object) -> None:
+            return None
+
+    class ProposalAgent:
+        @asynccontextmanager
+        async def run_stream_events(
+            self, *_args: object, **_kwargs: object
+        ) -> AsyncIterator[AsyncIterator[object]]:
+            async def events() -> AsyncIterator[object]:
+                yield FunctionToolCallEvent(
+                    ToolCallPart("propose_meal_for_day", {}, tool_call_id="bad")
+                )
+                yield FunctionToolResultEvent(
+                    ToolReturnPart(
+                        "propose_meal_for_day",
+                        failure_result("recipe_unavailable", retryable=False),
+                        tool_call_id="bad",
+                    )
+                )
+                if replacement:
+                    yield FunctionToolCallEvent(
+                        ToolCallPart("propose_meal_for_day", {}, tool_call_id="good")
+                    )
+                    yield FunctionToolResultEvent(
+                        ToolReturnPart(
+                            "propose_meal_for_day",
+                            {
+                                "status": "ok",
+                                "meal_proposal": {
+                                    "type": "meal_proposal",
+                                    "proposal_id": "replacement",
+                                    "date": "2026-02-02",
+                                    "day_label": "Monday",
+                                    "is_leftover": True,
+                                },
+                            },
+                            tool_call_id="good",
+                        )
+                    )
+                yield AgentRunResultEvent(
+                    cast(
+                        AgentRunResult[AssistantMessage],
+                        SimpleNamespace(
+                            output=AssistantMessage(blocks=[]),
+                            all_messages=lambda: [],
+                        ),
+                    )
+                )
+
+            yield events()
+
+    db = _ToolEventDb(fail_error_write=False)
+    monkeypatch.setattr(chat, "_tracer", _RecordingTracer())
+    monkeypatch.setattr(chat, "get_chat_agent", ProposalAgent)
+    monkeypatch.setattr(
+        chat,
+        "get_settings",
+        lambda: SimpleNamespace(LLM_PROVIDER="test", CHAT_MODEL="test"),
+    )
+    monkeypatch.setattr(chat, "_get_or_create_conversation", general_conversation)
+    monkeypatch.setattr(chat, "_create_assistant_message", noop)
+    monkeypatch.setattr(chat, "_update_conversation_activity", noop)
+    monkeypatch.setattr(chat, "_load_conversation_history", empty_history)
+    monkeypatch.setattr(chat, "UserPreferencesCRUD", NoPreferences)
+    monkeypatch.setattr(chat, "MemoryUpdateService", NoMemory)
+    monkeypatch.setattr(chat, "capture_training_sample", noop)
+
+    response = await chat.stream_chat_message(
+        uuid4(),
+        ChatStreamRequest(content="Plan a meal"),
+        cast(User, SimpleNamespace(id=uuid4())),
+        cast(AsyncSession, db),
+    )
+    chunks = [
+        chunk if isinstance(chunk, str) else bytes(chunk).decode()
+        async for chunk in response.body_iterator
+    ]
+    assert "error" not in db.assistant_message.message_metadata
+    assert ("find an alternative" in "".join(chunks)) is not replacement
+    assert any(
+        block["type"] == ("meal_proposal" if replacement else "text")
+        for block in db.assistant_message.content_blocks
+    )
+
+
 @pytest.fixture
 def mock_chat_agent() -> Generator[object, None, None]:
     """Mock the chat agent to avoid API key requirements."""
@@ -262,16 +376,36 @@ def mock_chat_agent() -> Generator[object, None, None]:
 
 
 @pytest.mark.asyncio
+async def test_legacy_stream_request_receives_reload_guidance(
+    async_client: AsyncClient,
+) -> None:
+    response = await async_client.post(
+        f"/api/v1/chat/conversations/{uuid4()}/messages/stream",
+        json={"content": "Hello Nibble"},
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert "reload the page" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_stream_chat_message_success(
     async_client: AsyncClient,
     mock_chat_agent: object,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Test successful chat message streaming with SSE events."""
     conversation_id = uuid4()
 
+    monkeypatch.setattr(
+        "api.v1.chat.verify_chat_creation_authorization", lambda *_: True
+    )
     response = await async_client.post(
         f"/api/v1/chat/conversations/{conversation_id}/messages/stream",
-        json={"content": "Hello Nibble, who are you?"},
+        json={
+            "content": "Hello Nibble, who are you?",
+            "creation_authorization": "test-authorization",
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -622,9 +756,57 @@ async def test_get_or_create_conversation_hides_cross_user_collision() -> None:
 
 
 @pytest.mark.asyncio
+async def test_new_conversation_without_authorization_requests_reload() -> None:
+    from api.v1.chat import _get_or_create_conversation
+
+    current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
+    with pytest.raises(HTTPException) as exc_info:
+        await _get_or_create_conversation(
+            cast(AsyncSession, _LookupDb(None)),
+            conversation_id=uuid4(),
+            current_user=current_user,
+        )
+    assert exc_info.value.status_code == status.HTTP_403_FORBIDDEN
+    assert "reload the page" in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_invalid_creation_authorization_does_not_request_reload() -> None:
+    from api.v1.chat import _get_or_create_conversation
+
+    current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
+    with pytest.raises(HTTPException) as exc_info:
+        await _get_or_create_conversation(
+            cast(AsyncSession, _LookupDb(None)),
+            conversation_id=uuid4(),
+            current_user=current_user,
+            creation_authorization="invalid",
+        )
+    assert exc_info.value.status_code == status.HTTP_403_FORBIDDEN
+    assert exc_info.value.detail == (
+        "Conversation creation authorization is invalid or expired."
+    )
+
+
+@pytest.mark.asyncio
+async def test_existing_conversation_does_not_require_creation_authorization() -> None:
+    from api.v1.chat import _get_or_create_conversation
+
+    current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
+    existing = SimpleNamespace(id=uuid4(), user_id=current_user.id)
+    conversation = await _get_or_create_conversation(
+        cast(AsyncSession, _LookupDb(existing)),
+        conversation_id=existing.id,
+        current_user=current_user,
+    )
+    assert conversation is existing
+
+
+@pytest.mark.asyncio
 async def test_get_or_create_conversation_creates_genuinely_absent_id() -> None:
     """A genuinely unused client-selected ID retains create-on-stream behavior."""
     from api.v1.chat import _get_or_create_conversation
+    from core.security import generate_chat_creation_authorization
 
     conversation_id = uuid4()
     current_user = cast(User, SimpleNamespace(id=uuid4(), is_admin=False))
@@ -635,6 +817,9 @@ async def test_get_or_create_conversation_creates_genuinely_absent_id() -> None:
         conversation_id=conversation_id,
         current_user=current_user,
         title="New conversation",
+        creation_authorization=generate_chat_creation_authorization(
+            current_user.id, conversation_id
+        ),
     )
 
     assert conversation.id == conversation_id

@@ -72,7 +72,8 @@ export async function streamChatMessage(
   callbacks: ChatStreamCallbacks,
   title?: string,
   telemetryMetadata?: ProductTelemetryRequestMetadata,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  allowConversationCreation = false
 ): Promise<void> {
   const internalController = signal ? null : new AbortController();
   const effectiveSignal = signal ?? internalController!.signal;
@@ -92,6 +93,36 @@ export async function streamChatMessage(
   const telemetryHeaders = buildTelemetryRequestHeaders(telemetryMetadata);
 
   try {
+    let creationAuthorization: string | undefined;
+    if (allowConversationCreation && conversationId) {
+      const authorizationResponse = await authenticatedFetch(
+        `${API_BASE_URL}/api/v1/chat/conversations/${conversationId}/creation-authorization`,
+        {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          signal: effectiveSignal,
+        }
+      );
+      if (!authorizationResponse.ok) {
+        callbacks.onError?.(
+          'http_error',
+          `Unable to start conversation (HTTP ${authorizationResponse.status}).`
+        );
+        return;
+      }
+      const authorization: unknown = await authorizationResponse.json();
+      if (
+        !authorization ||
+        typeof authorization !== 'object' ||
+        !('creation_authorization' in authorization) ||
+        typeof authorization.creation_authorization !== 'string'
+      ) {
+        throw new Error('Invalid conversation creation authorization');
+      }
+      creationAuthorization = authorization.creation_authorization;
+      if (effectiveSignal.aborted) return;
+    }
+
     const response = await authenticatedFetch(url, {
       method: 'POST',
       headers: {
@@ -102,6 +133,9 @@ export async function streamChatMessage(
       body: JSON.stringify({
         content,
         ...(title ? { title } : {}),
+        ...(creationAuthorization
+          ? { creation_authorization: creationAuthorization }
+          : {}),
         client_context: {
           user_timezone: userTimezone,
           current_datetime: currentDatetime,
@@ -219,7 +253,8 @@ function handleSseEvent(
     case 'status': {
       const status = (event.data.status as string) || '';
       const detail = event.data.detail as string | undefined;
-      callbacks.onStatus?.(status, detail);
+      if (messageId) callbacks.onStatus?.(status, detail, messageId);
+      else callbacks.onStatus?.(status, detail);
       break;
     }
 
@@ -250,7 +285,8 @@ function handleSseEvent(
         (event.data.message as string) ||
         (event.data.error as string) ||
         'Unknown error';
-      callbacks.onError?.(errorCode, detail);
+      if (messageId) callbacks.onError?.(errorCode, detail, messageId);
+      else callbacks.onError?.(errorCode, detail);
       break;
     }
 

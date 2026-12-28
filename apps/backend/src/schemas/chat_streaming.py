@@ -57,6 +57,10 @@ class ChatStreamRequest(BaseModel):
         default=None,
         description="Optional conversation title for new conversations.",
     )
+    creation_authorization: str | None = Field(
+        default=None,
+        description="Short-lived authorization for creating a new conversation.",
+    )
     client_context: dict[str, Any] | None = Field(
         default=None,
         description="Optional client context for routing/experiments.",

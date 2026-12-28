@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+environment_name="${1:-dev}"
+
 case "${CHAT_PROVIDER_OVERRIDE:-}" in
   "")
     ;;
   openai)
     if [[ -z "${OPENAI_API_KEY//[[:space:]]/}" ]]; then
-      echo "::error::Set the dev environment OPENAI_API_KEY secret before enabling direct OpenAI chat."
+      echo "::error::Set the ${environment_name} environment OPENAI_API_KEY secret before enabling direct OpenAI chat."
       exit 1
     fi
     case "${OPENAI_CHAT_REASONING_EFFORT:-low}" in

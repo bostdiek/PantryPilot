@@ -10,10 +10,15 @@ import {
 } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import * as chatApi from '../../api/endpoints/chat';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { useChatStore } from '../../stores/useChatStore';
+import type { ChatStreamCallbacks } from '../../types/Chat';
 import AssistantPage from '../AssistantPage';
 
 const originalChatActions = {
+  cancelPendingAssistantReply:
+    useChatStore.getState().cancelPendingAssistantReply,
   createConversation: useChatStore.getState().createConversation,
   createRecipeConversation: useChatStore.getState().createRecipeConversation,
   loadConversations: useChatStore.getState().loadConversations,
@@ -76,6 +81,11 @@ describe('AssistantPage', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     localStorage.clear();
+    useAuthStore.setState({
+      token: 'test-token',
+      user: { id: 'test-user', username: 'test', email: 'test@example.com' },
+      logoutReason: null,
+    });
 
     act(() => {
       useChatStore.setState({
@@ -88,6 +98,12 @@ describe('AssistantPage', () => {
         messagesByConversationId: {},
         hasPreviousMessagesByConversationId: {},
         isLoading: false,
+        isStreaming: false,
+        streamingMessageId: null,
+        streamingConversationId: null,
+        pendingHistoryByConversationId: {},
+        terminalHistoryByConversationId: {},
+        accountId: 'test-user',
         error: null,
         ...originalChatActions,
       });
@@ -102,6 +118,7 @@ describe('AssistantPage', () => {
     const heading = screen.getByRole('heading', {
       name: 'SmartMeal Assistant',
     });
+
     expect(heading).toBeInTheDocument();
     expect(heading.closest('header')).toHaveClass(
       'max-h-[45dvh]',
@@ -114,6 +131,379 @@ describe('AssistantPage', () => {
     ).toBeInTheDocument();
 
     await waitFor(() => expect(loadSpy).toHaveBeenCalled());
+  });
+
+  test('leaving the assistant page does not cancel an in-flight reply', () => {
+    const cancel = vi.fn();
+    useChatStore.setState({
+      cancelPendingAssistantReply: cancel,
+      isStreaming: true,
+      streamingConversationId: 'c1',
+    });
+    const { unmount } = renderAssistant();
+    unmount();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  test('announces an already-streaming reply when returning to its conversation', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'Dinner', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      isStreaming: true,
+      streamingConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            isStreaming: true,
+          },
+        ],
+      },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+  });
+
+  test('announces a new failure politely, but not when revisiting it', () => {
+    const now = new Date().toISOString();
+    const reply = {
+      id: 'reply',
+      conversationId: 'c1',
+      role: 'assistant' as const,
+      createdAt: now,
+    };
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'One', createdAt: now, lastMessageAt: now },
+        { id: 'c2', title: 'Two', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      messagesByConversationId: { c1: [], c2: [] },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    const { unmount } = renderAssistant();
+
+    act(() => {
+      useChatStore.setState({
+        isStreaming: true,
+        streamingConversationId: 'c1',
+        streamingMessageId: reply.id,
+        messagesByConversationId: {
+          c1: [{ ...reply, isStreaming: true }],
+          c2: [],
+        },
+      });
+      useChatStore.setState({
+        isStreaming: false,
+        streamingConversationId: null,
+        streamingMessageId: null,
+        messagesByConversationId: {
+          c1: [{ ...reply, streamError: 'The reply failed.' }],
+          c2: [],
+        },
+      });
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Nibble: The reply failed.'
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    act(() => useChatStore.setState({ activeConversationId: 'c2' }));
+    act(() => useChatStore.setState({ activeConversationId: 'c1' }));
+    expect(screen.getByText('The reply failed.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+    unmount();
+    renderAssistant();
+    expect(screen.getByText('The reply failed.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('announces a failed streaming reply followed by a local message', () => {
+    const now = new Date().toISOString();
+    const reply = {
+      id: 'local-reply',
+      conversationId: 'c1',
+      role: 'assistant' as const,
+      createdAt: now,
+      isStreaming: true,
+    };
+    const followUp = {
+      id: 'follow-up',
+      conversationId: 'c1',
+      role: 'assistant' as const,
+      content: 'Meal accepted.',
+      createdAt: now,
+    };
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'One', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      isStreaming: true,
+      streamingConversationId: 'c1',
+      streamingMessageId: reply.id,
+      messagesByConversationId: { c1: [reply, followUp] },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    const { unmount } = renderAssistant();
+    act(() =>
+      useChatStore.setState({
+        isStreaming: false,
+        streamingConversationId: null,
+        streamingMessageId: null,
+        messagesByConversationId: {
+          c1: [
+            {
+              ...reply,
+              id: 'server-reply',
+              isStreaming: false,
+              streamError: 'The reply failed.',
+            },
+            followUp,
+          ],
+        },
+      })
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Nibble: The reply failed.'
+    );
+    unmount();
+    renderAssistant();
+    expect(screen.getByRole('status')).not.toHaveTextContent('reply failed');
+  });
+
+  test('clears the pending announcement after switching or cancelling an empty reply', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'One', createdAt: now, lastMessageAt: now },
+        { id: 'c2', title: 'Two', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      isStreaming: true,
+      streamingConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            isStreaming: true,
+          },
+        ],
+        c2: [],
+      },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+    act(() => useChatStore.setState({ activeConversationId: 'c2' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    act(() => useChatStore.setState({ activeConversationId: 'c1' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Nibble is typing.');
+    act(() =>
+      useChatStore.setState({
+        isStreaming: false,
+        streamingConversationId: null,
+        messagesByConversationId: {
+          c1: [
+            {
+              id: 'reply',
+              conversationId: 'c1',
+              role: 'assistant',
+              createdAt: now,
+              blocks: [],
+            },
+          ],
+          c2: [],
+        },
+      })
+    );
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+  test('continues a single reply across navigation before, during, and after streaming', async () => {
+    let callbacks: ChatStreamCallbacks = {};
+    let finishStream = () => {};
+    const stream = vi
+      .spyOn(chatApi, 'streamChatMessage')
+      .mockImplementation(async (_id, _text, streamCallbacks) => {
+        callbacks = streamCallbacks;
+        await new Promise<void>((resolve) => {
+          finishStream = resolve;
+        });
+      });
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'Dinner', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      messagesByConversationId: { c1: [] },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    const router = createMemoryRouter(
+      [
+        { path: '/assistant', element: <AssistantPage /> },
+        { path: '/recipes', element: <p>Recipes page</p> },
+      ],
+      { initialEntries: ['/assistant'] }
+    );
+    const user = userEvent.setup();
+    render(<RouterProvider router={router} />);
+    await user.type(screen.getByLabelText('Message Nibble'), 'Dinner ideas');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    await act(async () => await router.navigate('/recipes'));
+    expect(screen.getByText('Recipes page')).toBeInTheDocument();
+    expect((stream.mock.calls[0][5] as AbortSignal).aborted).toBe(false);
+    await act(async () => await router.navigate('/assistant'));
+    expect(screen.getByText('Dinner ideas')).toBeInTheDocument();
+    expect(screen.getByText('Nibble is typing...')).toBeInTheDocument();
+    act(() => callbacks.onDelta?.('Try soup', 'server-reply'));
+    await act(async () => await router.navigate('/recipes'));
+    act(() => {
+      callbacks.onBlocksAppend?.(
+        [{ type: 'link', href: 'https://example.com', label: 'Soup recipe' }],
+        'server-reply'
+      );
+      callbacks.onComplete?.('server-reply');
+      callbacks.onDone?.();
+      finishStream();
+    });
+    await act(async () => await router.navigate('/assistant'));
+    expect(screen.getByText('Try soup')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Soup recipe/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Nibble is typing...')).not.toBeInTheDocument();
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps a recipe reply and Cancel visible when returning with a delayed or failed resume', async () => {
+    const now = new Date().toISOString();
+    let callbacks: ChatStreamCallbacks = {};
+    let finishStream = () => {};
+    vi.spyOn(chatApi, 'streamChatMessage').mockImplementation(
+      async (_id, _text, value) => {
+        callbacks = value;
+        await new Promise<void>((resolve) => {
+          finishStream = resolve;
+        });
+      }
+    );
+    vi.spyOn(chatApi, 'fetchConversations').mockResolvedValue({
+      conversations: [
+        {
+          id: 'recipe-chat',
+          title: 'Soup',
+          created_at: now,
+          last_activity_at: now,
+          recipe_context: {
+            recipe_id: 'recipe',
+            recipe_title: 'Soup',
+            is_current: true,
+          },
+        },
+      ],
+      total: 1,
+      has_more: false,
+    });
+    let failResume!: (error: Error) => void;
+    const resume = vi
+      .spyOn(chatApi, 'resumeRecipeConversation')
+      .mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failResume = reject;
+          })
+      );
+    useChatStore.setState({
+      conversations: [
+        {
+          id: 'recipe-chat',
+          title: 'Soup',
+          createdAt: now,
+          lastMessageAt: now,
+          recipeContext: {
+            recipeId: 'recipe',
+            recipeTitle: 'Soup',
+            isCurrent: true,
+          },
+        },
+      ],
+      activeConversationId: 'recipe-chat',
+      activeRecipeConversationIds: { recipe: 'recipe-chat' },
+      confirmedRecipeConversationIds: { recipe: 'recipe-chat' },
+      messagesByConversationId: { 'recipe-chat': [] },
+    });
+    const router = createMemoryRouter(
+      [
+        { path: '/assistant', element: <AssistantPage /> },
+        { path: '/recipes/recipe', element: <p>Recipe page</p> },
+      ],
+      { initialEntries: ['/assistant'] }
+    );
+    const user = userEvent.setup();
+    render(<RouterProvider router={router} />);
+    await user.type(screen.getByLabelText('Message Nibble'), 'How spicy?');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    act(() => callbacks.onDelta?.('Mild', 'reply'));
+    await act(async () => await router.navigate('/recipes/recipe'));
+    await act(
+      async () =>
+        await router.navigate('/assistant', {
+          state: { recipeContext: { recipeId: 'recipe', recipeTitle: 'Soup' } },
+        })
+    );
+    await waitFor(() => expect(resume).toHaveBeenCalled());
+    expect(screen.getByText('How spicy?')).toBeInTheDocument();
+    expect(screen.getByText('Mild')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cancel response' })
+    ).toBeEnabled();
+    await act(async () => failResume(new Error('offline')));
+    expect(screen.getByText('Mild')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cancel response' })
+    ).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel response' }));
+    act(() => finishStream());
+  });
+
+  test('shows a conversation-scoped stream failure without a pending indicator', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'Dinner', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            blocks: [{ type: 'text', text: 'Partial reply' }],
+            streamError: 'Connection failed',
+          },
+        ],
+      },
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(screen.getByText('Connection failed')).toBeInTheDocument();
+    expect(screen.queryByText('Nibble is typing...')).not.toBeInTheDocument();
   });
 
   test('shows a loading state when not hydrated', () => {
@@ -1170,6 +1560,44 @@ describe('AssistantPage', () => {
     expect(
       screen.getByRole('button', { name: 'Load older messages' })
     ).toBeInTheDocument();
+  });
+
+  test('disables loading older messages while the displayed reply is streaming', () => {
+    const now = new Date().toISOString();
+    useChatStore.setState({
+      conversations: [
+        { id: 'c1', title: 'Chat', createdAt: now, lastMessageAt: now },
+      ],
+      activeConversationId: 'c1',
+      messagesByConversationId: {
+        c1: [
+          {
+            id: 'reply',
+            conversationId: 'c1',
+            role: 'assistant',
+            createdAt: now,
+            isStreaming: true,
+          },
+        ],
+      },
+      hasPreviousMessagesByConversationId: { c1: true },
+      streamingConversationId: 'c1',
+      isStreaming: true,
+      loadConversations: vi.fn().mockResolvedValue(undefined),
+    });
+    renderAssistant();
+    expect(
+      screen.getByRole('button', { name: 'Load older messages' })
+    ).toBeDisabled();
+    act(() =>
+      useChatStore.setState({
+        streamingConversationId: null,
+        isStreaming: false,
+      })
+    );
+    expect(
+      screen.getByRole('button', { name: 'Load older messages' })
+    ).toBeEnabled();
   });
 
   test('hides "Load older messages" button when has_more is false', () => {

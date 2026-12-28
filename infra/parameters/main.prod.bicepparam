@@ -2,6 +2,8 @@ using '../main.bicep'
 
 param environmentName = 'prod'
 param location = readEnvironmentVariable('AZURE_LOCATION', 'Central US')
+param backendImage = readEnvironmentVariable('BACKEND_IMAGE')
+param backendRevisionSuffix = readEnvironmentVariable('BACKEND_REVISION_SUFFIX')
 param backendCustomDomains = json(readEnvironmentVariable('BACKEND_CUSTOM_DOMAINS', '[]'))
 param uniqueSuffix = readEnvironmentVariable('AZURE_UNIQUE_SUFFIX', 'prod001')
 param dbNameSuffix = 'v2-'
@@ -16,6 +18,14 @@ param braveSearchApiKey = readEnvironmentVariable('BRAVE_SEARCH_API_KEY', '')
 
 // Gemini API key for AI model access (required for production - using Gemini for chat/endpoints)
 param geminiApiKey = readEnvironmentVariable('GEMINI_API_KEY', '')
+
+// Direct OpenAI chat is opt-in and does not change other AI workloads.
+param isDirectOpenAIChatEnabled = readEnvironmentVariable('CHAT_PROVIDER_OVERRIDE', '') == 'openai'
+param openAIApiKey = readEnvironmentVariable('OPENAI_API_KEY', '')
+param openAIChatModel = readEnvironmentVariable('OPENAI_CHAT_MODEL', 'gpt-6-luna')
+param openAIChatReasoningEffort = readEnvironmentVariable('CHAT_PROVIDER_OVERRIDE', '') == 'openai'
+  ? readEnvironmentVariable('OPENAI_CHAT_REASONING_EFFORT', 'low')
+  : 'low'
 
 // Azure OpenAI disabled in production due to subscription quota limitations
 param deployAzureOpenAI = false

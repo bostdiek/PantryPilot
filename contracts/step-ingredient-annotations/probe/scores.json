@@ -1,0 +1,72 @@
+{
+  "static_schema_check": [
+    {
+      "schema": "output-quantity.v1.schema.json",
+      "max_depth": 7,
+      "violations": [],
+      "keywords_to_confirm": [
+        "uses minItems",
+        "uses minLength",
+        "uses pattern"
+      ]
+    },
+    {
+      "schema": "output-expression.v1.schema.json",
+      "max_depth": 7,
+      "violations": [],
+      "keywords_to_confirm": [
+        "uses minItems",
+        "uses minLength",
+        "uses pattern"
+      ]
+    }
+  ],
+  "key": "draft-key (examples v1, 1.0.0-draft)",
+  "results": [
+    {
+      "candidate": "quantity",
+      "parse": "ok",
+      "schema_errors": [],
+      "missing_cases": [],
+      "expected_rows": 27,
+      "matched_rows": 27,
+      "coverage_pass": true,
+      "wrong_or_extra_rows": [
+        "16 s1 i1 1 cup",
+        "16 s1 i2 1/4 tsp"
+      ],
+      "missed_rows": [],
+      "state_agreement": "39/40",
+      "state_diffs": [
+        "16 s1: expected withheld, got add"
+      ],
+      "integrity_problems": [],
+      "application_rejections": []
+    },
+    {
+      "candidate": "expression",
+      "parse": "failed: Extra data: line 1 column 14225 (char 14224)",
+      "diagnostic_only": "scored the first 14224 chars that parse; trailing ']}' makes the response non-conformant",
+      "schema_errors": [],
+      "missing_cases": [],
+      "expected_rows": 27,
+      "matched_rows": 26,
+      "coverage_pass": true,
+      "wrong_or_extra_rows": [
+        "16 s1 i1 1 cup",
+        "16 s1 i2 1/4 tsp"
+      ],
+      "missed_rows": [
+        "11 s1 i1 1/2 cup"
+      ],
+      "state_agreement": "37/40",
+      "state_diffs": [
+        "11 s1: expected add, got already_present",
+        "16 s1: expected withheld, got add",
+        "22 s1: expected none, got withheld"
+      ],
+      "integrity_problems": [],
+      "application_rejections": []
+    }
+  ]
+}

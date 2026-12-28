@@ -1,5 +1,47 @@
 const RECOVERY_KEY = 'pantrypilot-session-recovery';
+const PENDING_CHAT_KEY = 'pantrypilot-pending-chat-recovery';
 const RECOVERY_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+export function savePendingChatRecovery(userId: string, text: string): void {
+  try {
+    sessionStorage.setItem(
+      PENDING_CHAT_KEY,
+      JSON.stringify({ userId, text, capturedAt: Date.now() })
+    );
+  } catch (error) {
+    logger.warn('Could not save pending chat input', error);
+  }
+}
+
+export function takePendingChatRecovery(userId: string): string | undefined {
+  try {
+    const saved = sessionStorage.getItem(PENDING_CHAT_KEY);
+    if (!saved) return undefined;
+    const draft: unknown = JSON.parse(saved);
+    if (
+      typeof draft !== 'object' ||
+      draft === null ||
+      !('capturedAt' in draft) ||
+      typeof draft.capturedAt !== 'number' ||
+      Date.now() - draft.capturedAt > RECOVERY_MAX_AGE_MS
+    ) {
+      sessionStorage.removeItem(PENDING_CHAT_KEY);
+      return undefined;
+    }
+    if (
+      !('userId' in draft) ||
+      draft.userId !== userId ||
+      !('text' in draft) ||
+      typeof draft.text !== 'string'
+    )
+      return undefined;
+    sessionStorage.removeItem(PENDING_CHAT_KEY);
+    return draft.text;
+  } catch (error) {
+    logger.warn('Could not read pending chat input', error);
+    return undefined;
+  }
+}
 
 /** Unsaved profile and memory state, including which editors must reopen. */
 export interface ProfileRecoveryDraft {

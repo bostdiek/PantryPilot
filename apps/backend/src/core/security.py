@@ -31,6 +31,7 @@ PASSWORD_RESET_SALT = "password-reset"  # pragma: allowlist secret
 # Token expiration times (in seconds)
 EMAIL_VERIFICATION_EXPIRATION = 3600  # 1 hour
 PASSWORD_RESET_EXPIRATION = 3600  # 1 hour
+CHAT_CREATION_AUTHORIZATION_EXPIRATION = 3600
 
 
 def create_access_token(
@@ -211,6 +212,31 @@ def decode_draft_token(token: str) -> dict[str, Any]:
 def _get_serializer() -> URLSafeTimedSerializer:
     """Get a URLSafeTimedSerializer instance using the app secret key."""
     return URLSafeTimedSerializer(_settings().SECRET_KEY)
+
+
+def generate_chat_creation_authorization(user_id: UUID, conversation_id: UUID) -> str:
+    """Issue a short-lived authorization bound to one account and conversation."""
+    return _get_serializer().dumps(
+        [str(user_id), str(conversation_id)], salt="chat-conversation-creation"
+    )
+
+
+def verify_chat_creation_authorization(
+    token: str, user_id: UUID, conversation_id: UUID
+) -> bool:
+    """Validate a creation authorization without accepting other token types."""
+    try:
+        payload = _get_serializer().loads(
+            token,
+            salt="chat-conversation-creation",
+            max_age=CHAT_CREATION_AUTHORIZATION_EXPIRATION,
+        )
+    except BadSignature:
+        return False
+    return isinstance(payload, list) and payload == [
+        str(user_id),
+        str(conversation_id),
+    ]
 
 
 def generate_verification_token(email: str) -> str:

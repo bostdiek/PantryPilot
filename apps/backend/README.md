@@ -220,12 +220,19 @@ curl -X POST http://localhost:8000/api/v1/auth/login \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=YOUR_USERNAME&password=YOUR_PASSWORD"
 
-# 2. Use the returned token to call the chat streaming endpoint
-curl -X POST "http://localhost:8000/api/v1/chat/conversations/{uuid}/messages/stream" \
+# 2. Generate an ID and authorize creation; copy creation_authorization from the response
+CHAT_ID=$(uuidgen)
+curl -X POST "http://localhost:8000/api/v1/chat/conversations/$CHAT_ID/creation-authorization" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+
+# 3. Include the authorization when streaming the first message
+curl -X POST "http://localhost:8000/api/v1/chat/conversations/$CHAT_ID/messages/stream" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"content": "What is the weather like today?"}'
+  -d '{"content": "What is the weather like today?", "creation_authorization": "YOUR_CREATION_AUTHORIZATION"}'
 ```
+
+Later messages to the same conversation do not require a creation authorization.
 
 The chat agent has access to these internal tools:
 - `get_daily_weather`: Returns 7-day forecast based on user's location preferences

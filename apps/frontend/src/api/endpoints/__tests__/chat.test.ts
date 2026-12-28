@@ -51,6 +51,70 @@ describe('chat API endpoints', () => {
   // ---------------------------------------------------------------------------
 
   describe('streamChatMessage', () => {
+    it('authorizes new conversations before sending the stream', async () => {
+      const callbacks = { onDone: vi.fn() };
+      const chunk = new TextEncoder().encode(
+        'data: {"event":"done","conversation_id":"conv-123","data":{}}\n\n'
+      );
+      global.fetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ creation_authorization: 'lease' }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          body: {
+            getReader: () => ({
+              read: async () => ({ value: chunk, done: false }),
+              cancel: vi.fn(),
+            }),
+          },
+        });
+
+      await streamChatMessage(
+        'conv-123',
+        'Hello',
+        callbacks,
+        undefined,
+        undefined,
+        undefined,
+        true
+      );
+
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        1,
+        'http://api/api/v1/chat/conversations/conv-123/creation-authorization',
+        expect.objectContaining({ method: 'POST' })
+      );
+      const request = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[1][1];
+      expect(JSON.parse(request.body).creation_authorization).toBe('lease');
+      expect(callbacks.onDone).toHaveBeenCalled();
+    });
+
+    it('does not send a stream when cancelled while authorization is pending', async () => {
+      const controller = new AbortController();
+      global.fetch = vi.fn().mockImplementationOnce(async () => ({
+        ok: true,
+        json: async () => {
+          controller.abort();
+          return { creation_authorization: 'lease' };
+        },
+      }));
+
+      await streamChatMessage(
+        'conv-123',
+        'Hello',
+        {},
+        undefined,
+        undefined,
+        controller.signal,
+        true
+      );
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
     it('sends POST to correct endpoint for new conversation', async () => {
       const callbacks = {
         onDone: vi.fn(),
@@ -255,7 +319,7 @@ describe('chat API endpoints', () => {
       const statusEvent = {
         event: 'status',
         conversation_id: 'conv-123',
-        message_id: null,
+        message_id: 'msg-123',
         data: { status: 'thinking', detail: 'Processing your request' },
       };
       const doneEvent = {
@@ -292,7 +356,8 @@ describe('chat API endpoints', () => {
 
       expect(callbacks.onStatus).toHaveBeenCalledWith(
         'thinking',
-        'Processing your request'
+        'Processing your request',
+        'msg-123'
       );
     });
 
@@ -450,7 +515,7 @@ describe('chat API endpoints', () => {
       const errorEvent = {
         event: 'error',
         conversation_id: 'conv-123',
-        message_id: null,
+        message_id: 'msg-123',
         data: { error_code: 'rate_limit', detail: 'Too many requests' },
       };
       const sse = 'data: ' + JSON.stringify(errorEvent) + '\n\n';
@@ -475,7 +540,8 @@ describe('chat API endpoints', () => {
 
       expect(callbacks.onError).toHaveBeenCalledWith(
         'rate_limit',
-        'Too many requests'
+        'Too many requests',
+        'msg-123'
       );
     });
 

@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { MealProposalBlock as MealProposalBlockType } from '../../../types/Chat';
+import { ApiErrorImpl } from '../../../types/api';
 
 // Mock dependencies
 const mockNavigate = vi.fn();
@@ -40,7 +41,10 @@ const mockMarkMealProposalSavedToBook = vi.fn();
 const mockMarkMealProposalAddedToPlan = vi.fn();
 const mockMarkMealProposalRejected = vi.fn();
 
-vi.mock('../../../utils/mealProposalStatus', () => ({
+vi.mock('../../../utils/mealProposalStatus', async () => ({
+  ...(await vi.importActual<typeof import('../../../utils/mealProposalStatus')>(
+    '../../../utils/mealProposalStatus'
+  )),
   getMealProposalInstanceId: () => 'test-proposal-123',
   getMealProposalStatus: (...args: unknown[]) =>
     mockGetMealProposalStatus(...args),
@@ -188,6 +192,58 @@ describe('MealProposalBlock', () => {
       });
 
       expect(screen.getByText(/Added to Saturday/i)).toBeInTheDocument();
+      expect(mockMarkMealProposalAddedToPlan).toHaveBeenCalledOnce();
+      expect(mockAppendLocalAssistantMessage).toHaveBeenCalledOnce();
+    });
+
+    it('explains an unavailable recipe without accepting or retrying it', async () => {
+      mockCreateMealEntry.mockRejectedValueOnce(
+        new ApiErrorImpl('Recipe not found', 404, 'http_error')
+      );
+      const block: MealProposalBlockType = {
+        ...baseBlock,
+        existing_recipe: { id: 'recipe-123', title: 'Classic Lasagna' },
+      };
+
+      renderWithRouter(<MealProposalBlock block={block} />);
+      await userEvent.click(screen.getByRole('button', { name: /Accept/i }));
+
+      expect(
+        await screen.findByText(/recipe is no longer available/i)
+      ).toBeInTheDocument();
+      expect(screen.getByText(/ask Nibble.*alternative/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Accept/i })).toBeDisabled();
+      expect(mockMarkMealProposalAddedToPlan).not.toHaveBeenCalled();
+      expect(mockAppendLocalAssistantMessage).not.toHaveBeenCalled();
+    });
+
+    it('keeps an unavailable recipe disabled after remounting', async () => {
+      const actual = await vi.importActual<
+        typeof import('../../../utils/mealProposalStatus')
+      >('../../../utils/mealProposalStatus');
+      mockGetMealProposalStatus.mockImplementation(
+        actual.getMealProposalStatus
+      );
+      mockCreateMealEntry.mockRejectedValueOnce(
+        new ApiErrorImpl('Recipe not found', 404, 'http_error')
+      );
+      const block: MealProposalBlockType = {
+        ...baseBlock,
+        existing_recipe: { id: 'recipe-123', title: 'Classic Lasagna' },
+      };
+      const view = renderWithRouter(<MealProposalBlock block={block} />);
+      await userEvent.click(screen.getByRole('button', { name: /Accept/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /recipe is no longer available/i
+      );
+
+      view.unmount();
+      renderWithRouter(<MealProposalBlock block={block} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /recipe is no longer available/i
+      );
+      expect(screen.getByRole('button', { name: /Accept/i })).toBeDisabled();
+      expect(mockCreateMealEntry).toHaveBeenCalledOnce();
     });
 
     it('shows error when accepting existing recipe fails', async () => {
@@ -211,7 +267,29 @@ describe('MealProposalBlock', () => {
           'Failed to add meal to plan. Please try again.'
         );
       });
+      expect(screen.getByRole('button', { name: /Accept/i })).toBeEnabled();
+      expect(mockMarkMealProposalAddedToPlan).not.toHaveBeenCalled();
+      expect(mockAppendLocalAssistantMessage).not.toHaveBeenCalled();
 
+      alertSpy.mockRestore();
+    });
+
+    it('allows retrying a route-level 404', async () => {
+      mockCreateMealEntry.mockRejectedValueOnce(
+        new ApiErrorImpl('Not Found', 404, 'http_error')
+      );
+      const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+      const block: MealProposalBlockType = {
+        ...baseBlock,
+        existing_recipe: { id: 'recipe-123', title: 'Classic Lasagna' },
+      };
+
+      renderWithRouter(<MealProposalBlock block={block} />);
+      await userEvent.click(screen.getByRole('button', { name: /Accept/i }));
+
+      await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+      expect(screen.getByRole('button', { name: /Accept/i })).toBeEnabled();
+      expect(screen.queryByText(/recipe is no longer available/i)).toBeNull();
       alertSpy.mockRestore();
     });
   });

@@ -14,13 +14,18 @@ import sys
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from dependencies.db import AsyncSessionLocal
 from models.recipe_ingredients import RecipeIngredient
 from models.recipes_names import Recipe
 from services.ai.model_factory import get_current_embedding_model_name
-from services.embedding_service import generate_recipe_embedding
+from services.embedding_service import (
+    generate_recipe_embedding,
+    publish_recipe_embedding,
+    recipe_embedding_inputs,
+)
 
 
 logging.basicConfig(
@@ -123,35 +128,45 @@ def _build_where_clause(
     return Recipe.embedding.is_(None)
 
 
-async def _process_single_recipe(recipe, stats: dict, processed: int) -> bool:
-    """Process a single recipe with retry logic.
-
-    Returns True if successful, False if failed.
-    """
+async def _process_single_recipe(
+    session: AsyncSession, recipe: Recipe, stats: dict, processed: int
+) -> None:
+    """Generate with retries, then conditionally publish in a short transaction."""
+    recipe_id = recipe.id
+    name = recipe.name
+    expected_inputs = recipe_embedding_inputs(recipe, recipe.recipeingredients)
     for attempt in range(MAX_RETRIES):
         try:
-            context, embedding, model_name = await generate_recipe_embedding(recipe)
-            recipe.search_context = context
-            recipe.embedding = embedding
-            recipe.embedding_model = model_name
-            recipe.search_context_generated_at = datetime.now(UTC)
-            recipe.embedding_generated_at = datetime.now(UTC)
-            stats["succeeded"] += 1
-            remaining = stats["total_pending"] - processed
-            logger.info(
-                f"✓ [{processed}/{stats['total_pending']}] "
-                f"{recipe.name[:40]}... ({remaining} remaining)"
-            )
-            return True
+            generated = await generate_recipe_embedding(recipe)
+            break
         except Exception as e:
             if "rate" in str(e).lower() and attempt < MAX_RETRIES - 1:
                 logger.warning(f"⏳ Rate limited, waiting {DELAY_ON_RATE_LIMIT}s...")
                 await asyncio.sleep(DELAY_ON_RATE_LIMIT)
             else:
                 stats["failed"] += 1
-                logger.error(f"✗ Failed: {recipe.name} - {e}")
-                return False
-    return False
+                logger.error(f"✗ Failed: {name} - {e}")
+                return
+    else:
+        return
+
+    published = await publish_recipe_embedding(
+        session, recipe_id, expected_inputs, generated
+    )
+    await session.commit()
+    if not published:
+        stats["skipped"] += 1
+        logger.info(
+            "Skipped recipe %s: embedding inputs changed or recipe was deleted",
+            recipe_id,
+        )
+        return
+    stats["succeeded"] += 1
+    remaining = stats["total_pending"] - processed
+    logger.info(
+        f"✓ [{processed}/{stats['total_pending']}] "
+        f"{name[:40]}... ({remaining} remaining)"
+    )
 
 
 async def backfill_embeddings(
@@ -179,6 +194,7 @@ async def backfill_embeddings(
         "processed": 0,
         "succeeded": 0,
         "failed": 0,
+        "skipped": 0,
         "start_time": datetime.now(UTC),
         "mode": (
             "force_all"
@@ -210,6 +226,7 @@ async def backfill_embeddings(
 
         where_clause = _build_where_clause(force_all, outdated_model, no_model_recorded)
         processed = 0
+        last_id = None
 
         while True:
             # Check limit
@@ -226,8 +243,11 @@ async def backfill_embeddings(
                         RecipeIngredient.ingredient
                     )
                 )
+                .order_by(Recipe.id)
                 .limit(min(BATCH_SIZE, (limit - processed) if limit else BATCH_SIZE))
             )
+            if last_id is not None:
+                stmt = stmt.where(Recipe.id > last_id)
 
             result = await session.execute(stmt)
             recipes = result.scalars().all()
@@ -236,14 +256,14 @@ async def backfill_embeddings(
                 logger.info("✅ All targeted recipes have been processed!")
                 break
 
+            last_id = recipes[-1].id
+            await session.commit()
+
             # Process batch
             for recipe in recipes:
                 processed += 1
                 stats["processed"] = processed
-                await _process_single_recipe(recipe, stats, processed)
-
-            await session.commit()
-            logger.info(f"💾 Committed batch of {len(recipes)} recipes")
+                await _process_single_recipe(session, recipe, stats, processed)
 
             # Rate limiting between batches
             await asyncio.sleep(DELAY_BETWEEN_BATCHES)
@@ -343,6 +363,7 @@ Examples:
     print(f"Processed:     {stats['processed']}")
     print(f"Succeeded:     {stats['succeeded']}")
     print(f"Failed:        {stats['failed']}")
+    print(f"Skipped:       {stats['skipped']}")
     if "duration_seconds" in stats:
         print(f"Duration:      {stats['duration_seconds']:.1f}s")
     print("=" * 50)

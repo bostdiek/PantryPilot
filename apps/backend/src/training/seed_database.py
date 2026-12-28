@@ -385,6 +385,7 @@ async def create_persona_recipe_ingredients(
                     quantity_unit=quantity_unit,
                     prep={},
                     is_optional=False,
+                    position=offset,
                 )
             )
 

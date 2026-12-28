@@ -1,0 +1,75 @@
+{
+  "static_schema_check": [
+    {
+      "schema": "output-quantity.v1.schema.json",
+      "max_depth": 7,
+      "violations": [],
+      "keywords_to_confirm": [
+        "uses minItems",
+        "uses minLength",
+        "uses pattern"
+      ]
+    },
+    {
+      "schema": "output-expression.v1.schema.json",
+      "max_depth": 7,
+      "violations": [],
+      "keywords_to_confirm": [
+        "uses minItems",
+        "uses minLength",
+        "uses pattern"
+      ]
+    }
+  ],
+  "key": "reviewed-key: 9 owner-reviewed cases, scored with the probe-time resolvers (examples v1, 1.0.0-draft)",
+  "results": [
+    {
+      "candidate": "quantity",
+      "parse": "ok",
+      "schema_errors": [],
+      "missing_cases": [],
+      "expected_rows": 31,
+      "matched_rows": 29,
+      "coverage_pass": true,
+      "wrong_or_extra_rows": [],
+      "missed_rows": [
+        "09 s1 i1 1 stick",
+        "23 s1 i1 1 tbsp"
+      ],
+      "state_agreement": "37/40",
+      "state_diffs": [
+        "09 s1: expected add, got withheld",
+        "20 s1: expected already_present, got withheld",
+        "23 s1: expected add, got withheld"
+      ],
+      "integrity_problems": [],
+      "application_rejections": []
+    },
+    {
+      "candidate": "expression",
+      "parse": "failed: Extra data: line 1 column 14225 (char 14224)",
+      "diagnostic_only": "scored the first 14224 chars that parse; trailing ']}' makes the response non-conformant",
+      "schema_errors": [],
+      "missing_cases": [],
+      "expected_rows": 31,
+      "matched_rows": 28,
+      "coverage_pass": true,
+      "wrong_or_extra_rows": [],
+      "missed_rows": [
+        "09 s1 i1 1 stick",
+        "11 s1 i1 1/2 cup",
+        "23 s1 i1 1 tbsp"
+      ],
+      "state_agreement": "35/40",
+      "state_diffs": [
+        "09 s1: expected add, got withheld",
+        "11 s1: expected add, got already_present",
+        "20 s1: expected already_present, got withheld",
+        "22 s1: expected none, got withheld",
+        "23 s1: expected add, got withheld"
+      ],
+      "integrity_problems": [],
+      "application_rejections": []
+    }
+  ]
+}

@@ -35,6 +35,9 @@ export default function AssistantPage() {
     (s) => s.confirmedRecipeConversationIds
   );
   const isLoading = useChatStore((s) => s.isLoading);
+  const streamingConversationId = useChatStore(
+    (s) => s.streamingConversationId
+  );
   const error = useChatStore((s) => s.error);
   const loadConversations = useChatStore((s) => s.loadConversations);
   const createConversation = useChatStore((s) => s.createConversation);
@@ -46,9 +49,6 @@ export default function AssistantPage() {
   );
   const switchConversation = useChatStore((s) => s.switchConversation);
   const clearError = useChatStore((s) => s.clearError);
-  const cancelPendingAssistantReply = useChatStore(
-    (s) => s.cancelPendingAssistantReply
-  );
   const messagesByConversationId = useChatStore(
     (s) => s.messagesByConversationId
   );
@@ -59,6 +59,12 @@ export default function AssistantPage() {
 
   const [announcement, setAnnouncement] = useState('');
   const lastAnnouncedMessageId = useRef<string | null>(null);
+  const announcedFailure = useRef<{
+    conversationId: string;
+    messageId: string;
+    lastMessageId: string | undefined;
+  } | null>(null);
+  const lastDisplayedConversationId = useRef<string | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
 
@@ -160,6 +166,7 @@ export default function AssistantPage() {
   }, [messages]);
 
   useEffect(() => {
+    if (!hasHydrated) return;
     let cancelled = false;
 
     const initializeConversations = async () => {
@@ -180,7 +187,12 @@ export default function AssistantPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadConversations, requestedRecipeId, resumeRecipeConversation]);
+  }, [
+    hasHydrated,
+    loadConversations,
+    requestedRecipeId,
+    resumeRecipeConversation,
+  ]);
 
   // Poll conversations to pick up title updates
   // Use 30s in development, 60s in production to reduce API calls
@@ -226,12 +238,6 @@ export default function AssistantPage() {
   }, [handleNewGeneralChat, hasHydrated]);
 
   useEffect(() => {
-    return () => {
-      cancelPendingAssistantReply();
-    };
-  }, [cancelPendingAssistantReply]);
-
-  useEffect(() => {
     if (!hasHydrated) return;
     if (requestedRecipeId) return;
 
@@ -275,16 +281,91 @@ export default function AssistantPage() {
   ]);
 
   useEffect(() => {
+    if (!displayedConversationId) return;
+    return useChatStore.subscribe((state, previousState) => {
+      if (
+        previousState.streamingConversationId !== displayedConversationId ||
+        state.streamingConversationId === displayedConversationId
+      ) {
+        return;
+      }
+      const previousMessages =
+        previousState.messagesByConversationId[displayedConversationId] ?? [];
+      const messageIndex = previousMessages.findIndex(
+        (message) => message.id === previousState.streamingMessageId
+      );
+      if (messageIndex < 0) return;
+      const updatedMessages =
+        state.messagesByConversationId[displayedConversationId] ?? [];
+      const failedMessage = updatedMessages[messageIndex];
+      if (!failedMessage?.streamError) return;
+      announcedFailure.current = {
+        conversationId: displayedConversationId,
+        messageId: failedMessage.id,
+        lastMessageId: updatedMessages.at(-1)?.id,
+      };
+      setAnnouncement(`Nibble: ${failedMessage.streamError}`);
+    });
+  }, [displayedConversationId]);
+
+  useEffect(() => {
     if (!hasHydrated) return;
-    if (!lastMessage) return;
+    if (lastDisplayedConversationId.current !== displayedConversationId) {
+      lastDisplayedConversationId.current = displayedConversationId;
+      announcedFailure.current = null;
+    }
+    if (
+      displayedConversationId &&
+      streamingConversationId === displayedConversationId
+    ) {
+      announcedFailure.current = null;
+      lastAnnouncedMessageId.current = null;
+      setAnnouncement('Nibble is typing.');
+      return;
+    }
+    if (!lastMessage || lastMessage.isStreaming) {
+      setAnnouncement('');
+      return;
+    }
+
+    if (
+      announcedFailure.current?.conversationId === displayedConversationId &&
+      announcedFailure.current.lastMessageId === lastMessage.id &&
+      messages.some(
+        (message) =>
+          message.id === announcedFailure.current?.messageId &&
+          message.streamError
+      )
+    ) {
+      return;
+    }
+
+    if (lastMessage.streamError) {
+      setAnnouncement('');
+      return;
+    }
 
     if (lastMessage.id === lastAnnouncedMessageId.current) return;
     lastAnnouncedMessageId.current = lastMessage.id;
 
     if (lastMessage.role === 'assistant') {
-      setAnnouncement(`Nibble: ${lastMessage.content}`);
+      const text =
+        lastMessage.content ??
+        lastMessage.blocks
+          ?.filter((block) => block.type === 'text')
+          .map((block) => block.text)
+          .join(' ');
+      setAnnouncement(text ? `Nibble: ${text}` : '');
+    } else {
+      setAnnouncement('');
     }
-  }, [hasHydrated, lastMessage]);
+  }, [
+    hasHydrated,
+    lastMessage,
+    messages,
+    displayedConversationId,
+    streamingConversationId,
+  ]);
 
   const handleBackToRecipe = () => {
     if (!activeRecipeContext) return;
@@ -324,6 +405,10 @@ export default function AssistantPage() {
       }
     }
   }, [hasHydrated, lastMessage]);
+
+  if (!hasHydrated) {
+    return <p className="text-sm text-gray-600">Loading…</p>;
+  }
 
   return (
     <Container as="main" size="xl" className="py-4 md:py-6">
@@ -449,7 +534,10 @@ export default function AssistantPage() {
                         displayedConversationId &&
                         void loadMoreMessages(displayedConversationId)
                       }
-                      disabled={isLoading}
+                      disabled={
+                        isLoading ||
+                        streamingConversationId === displayedConversationId
+                      }
                       className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 focus:ring-2 focus:ring-blue-500 focus:outline-none disabled:opacity-50"
                     >
                       {isLoading ? 'Loading…' : 'Load older messages'}
@@ -464,7 +552,7 @@ export default function AssistantPage() {
 
             {isLoading ? (
               <p className="text-sm text-gray-500" aria-live="polite">
-                Nibble is typing…
+                Loading conversation…
               </p>
             ) : null}
 
@@ -472,7 +560,10 @@ export default function AssistantPage() {
           </section>
 
           <div className="shrink-0 border-t border-gray-200 pt-4">
-            <ChatInput disabled={!canSendMessage} />
+            <ChatInput
+              disabled={!canSendMessage}
+              conversationId={displayedConversationId}
+            />
           </div>
         </section>
       </div>

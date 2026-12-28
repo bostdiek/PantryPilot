@@ -5,17 +5,27 @@ import { act } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { useChatStore } from '../../../stores/useChatStore';
+import { useAuthStore } from '../../../stores/useAuthStore';
+import { savePendingChatRecovery } from '../../../utils/sessionRecovery';
 import { ChatInput } from '../ChatInput';
 
 describe('ChatInput', () => {
   beforeEach(() => {
     vi.useRealTimers();
     localStorage.clear();
+    sessionStorage.clear();
+    useAuthStore.setState({
+      token: 'test-token',
+      user: { id: 'test-user', username: 'test', email: 'test@example.com' },
+      logoutReason: null,
+    });
 
     act(() => {
       useChatStore.setState({
         hasHydrated: true,
         isLoading: false,
+        isStreaming: false,
+        streamingConversationId: null,
         activeConversationId: 'c1',
         conversations: [
           {
@@ -86,6 +96,32 @@ describe('ChatInput', () => {
     expect(composer).toHaveValue('');
   });
 
+  test('keeps the submitted text available while the request is pending', async () => {
+    let finish!: () => void;
+    useChatStore.setState({
+      sendMessage: vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          })
+      ),
+    });
+    const user = userEvent.setup();
+    render(<ChatInput />);
+    const composer = screen.getByLabelText('Message Nibble');
+    await user.type(composer, 'Recover this');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(composer).toHaveValue('Recover this');
+    await act(async () => finish());
+    expect(composer).toHaveValue('');
+  });
+
+  test('restores a pending prompt for the verified account after navigation', () => {
+    savePendingChatRecovery('test-user', 'Recover this');
+    render(<ChatInput />);
+    expect(screen.getByLabelText('Message Nibble')).toHaveValue('Recover this');
+  });
+
   test('Shift+Enter does not send', async () => {
     const user = userEvent.setup();
     const sendMessage = useChatStore.getState()
@@ -122,6 +158,18 @@ describe('ChatInput', () => {
     render(<ChatInput />);
 
     expect(screen.getByLabelText('Message Nibble')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  });
+
+  test('does not expose another conversation’s cancel button', () => {
+    useChatStore.setState({
+      isStreaming: true,
+      streamingConversationId: 'other',
+    });
+    render(<ChatInput />);
+    expect(
+      screen.queryByRole('button', { name: 'Cancel response' })
+    ).toBeNull();
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
   });
 

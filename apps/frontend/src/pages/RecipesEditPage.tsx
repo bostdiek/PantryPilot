@@ -111,7 +111,6 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
             {
               name: '',
               quantity_value: undefined,
-              quantity_unit: '',
               prep: {},
               is_optional: false,
             },
@@ -356,12 +355,10 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
     const filteredInstructions = form.instructions.filter(
       (step) => step.trim() !== ''
     );
-    const filteredIngredients = form.ingredients.filter(
-      (ing) => ing.name.trim() !== ''
-    );
+    const ingredients = mapIngredientsForApi(form.ingredients);
 
     // Client-side validation: require at least one ingredient and one instruction
-    if (filteredIngredients.length === 0) {
+    if (ingredients.length === 0) {
       setError('Please add at least one ingredient.');
       setIsSubmitting(false);
       return;
@@ -372,6 +369,13 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
       setIsSubmitting(false);
       return;
     }
+
+    // Unchanged ingredients stay in storage without a lossy numeric round trip.
+    const ingredientsChanged =
+      JSON.stringify(ingredients) !==
+      JSON.stringify(
+        mapIngredientsForApi(normalizeIngredientsForForm(recipe.ingredients))
+      );
 
     try {
       // Create the recipe update data object
@@ -388,7 +392,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
         oven_temperature_f: form.ovenTemperatureF,
         user_notes: form.userNotes || undefined,
         instructions: filteredInstructions,
-        ingredients: mapIngredientsForApi(filteredIngredients),
+        ...(ingredientsChanged ? { ingredients } : {}),
       };
 
       // Use the store to update the recipe
@@ -599,7 +603,7 @@ function RecipeEditForm({ recipe }: RecipeEditFormProps) {
                       dispatch({
                         type: 'SET_INGREDIENT',
                         index: idx,
-                        value: { quantity_unit: v },
+                        value: { quantity_unit: v || null },
                       })
                     }
                     placeholder="count, cup, g"
