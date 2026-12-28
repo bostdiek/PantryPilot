@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # App
     APP_NAME: str = "PantryPilot"
     ENVIRONMENT: str = "development"  # development | production | test
+    BUILD_COMMIT_SHA: str = "unknown"
+    IMAGE_VERSION: str = "unknown"
 
     # Security
     SECRET_KEY: str

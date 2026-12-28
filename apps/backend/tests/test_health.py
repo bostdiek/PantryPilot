@@ -32,6 +32,21 @@ def _temporary_db_override(override: object):
 class TestHealthCheck:
     """Tests for basic health check endpoint."""
 
+    @patch("api.v1.health.get_settings")
+    def test_version_info_returns_build_identity(
+        self, mock_settings: MagicMock
+    ) -> None:
+        mock_settings.return_value.BUILD_COMMIT_SHA = "a" * 40
+        mock_settings.return_value.IMAGE_VERSION = "a" * 40
+
+        response = TestClient(app).get("/api/v1/version")
+
+        assert response.status_code == 200
+        assert response.json()["data"] == {
+            "commit_sha": "a" * 40,
+            "image_version": "a" * 40,
+        }
+
     def test_health_check_returns_success(self) -> None:
         """Test basic health check returns healthy status with DB connected."""
         with _temporary_db_override(_override_get_db_factory):

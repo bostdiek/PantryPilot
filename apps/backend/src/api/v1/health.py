@@ -18,6 +18,19 @@ logger = logging.getLogger(__name__)
 DB_HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 
 
+@router.get("/version", response_model=ApiResponse[dict[str, str]])
+def version_info() -> ApiResponse[dict[str, str]]:
+    """Return build identity for deployment verification."""
+    settings = get_settings()
+    return ApiResponse(
+        data={
+            "commit_sha": settings.BUILD_COMMIT_SHA,
+            "image_version": settings.IMAGE_VERSION,
+        },
+        message="Build version",
+    )
+
+
 @router.get("/health", response_model=ApiResponse[dict[str, str]])
 async def health_check(
     db: Annotated[AsyncSession, Depends(get_db)],

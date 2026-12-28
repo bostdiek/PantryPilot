@@ -120,6 +120,11 @@ COPY --chown=app:app . .
 # Create cache directory for uv and set permissions
 RUN mkdir -p /app/.cache && chown -R app:app /app
 
+ARG BUILD_COMMIT_SHA=unknown
+ARG IMAGE_VERSION=unknown
+ENV BUILD_COMMIT_SHA=${BUILD_COMMIT_SHA}
+ENV IMAGE_VERSION=${IMAGE_VERSION}
+
 # Make sure the virtual environment is in PATH
 ENV PATH="/app/.venv/bin:$PATH"
 
