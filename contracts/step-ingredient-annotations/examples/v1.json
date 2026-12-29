@@ -4,12 +4,8 @@
   "snapshot_schema": "schemas/snapshot.v1.schema.json",
   "set": "dev",
   "review_summary": {
-    "status": "partially-owner-reviewed",
-    "statement": "Expected answers were written by an AI assistant. The recipe owner checked only the cases whose review.status is owner-reviewed. This set is not approved as a release benchmark."
-  },
-  "heldout": {
-    "status": "not-registered",
-    "requirements": "Held-out case IDs, source, and scope must be registered separately with explicit owner approval before release measurement. Held-out cases must not be used for prompt tuning."
+    "status": "draft-ai-authored",
+    "statement": "The first 36 test fixtures were transformed from earlier unreleased drafts; six synthetic partial cases were added. Prior owner review does not approve the revised step-amount or recipe-total expectations; all cases require new review before qualification."
   },
   "cases": [
     {
@@ -58,67 +54,67 @@
       },
       "snapshot_sha256": "881749c657aa3c256e35acf14efd9b630ec3f6f502171261022baa681007a31e",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p3",
-            "ingredient_ref": "i3",
-            "quantity": "1",
-            "unit": "stick",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "milk",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "sugar",
                     "start": 14
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p3",
+                "ingredient_ref": "i3",
+                "quantity": "1",
+                "unit": "stick",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "butter",
                     "start": 25
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -128,32 +124,29 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i3",
-            "portion_id": "p3",
             "quantity": "1",
             "unit": "stick",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -184,31 +177,29 @@
       },
       "snapshot_sha256": "034b889f82ede3e6d94d1cd5d9d77094806f3131d4dbb000b21b51f7a0dded1e",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "2",
-            "unit": null,
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "2",
+                "unit": null,
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "eggs",
                     "start": 9
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -218,16 +209,15 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "2",
             "unit": null,
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -258,31 +248,29 @@
       },
       "snapshot_sha256": "e204b0a50a65232fe03dbb15cf351e59b3e03d5466e0ab567d9269e394ff05d4",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "3/4",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "0.75",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "flour",
                     "start": 12
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -292,16 +280,15 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
-            "quantity": "3/4",
+            "quantity": "0.75",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -341,49 +328,48 @@
       },
       "snapshot_sha256": "826513549c30bec84225a2a8f54c6380e999a65f405ef0f4b5503277bda358d0",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "2",
-            "unit": "tbsp",
-            "source": "total"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1/4",
-            "unit": "tsp",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "oil",
                     "start": 12
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "0.25",
+                "unit": "tsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "salt",
                     "start": 20
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -393,24 +379,22 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "2",
             "unit": "tbsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
-            "quantity": "1/4",
+            "quantity": "0.25",
             "unit": "tsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -441,31 +425,29 @@
       },
       "snapshot_sha256": "3f247f76a422d60ff3c8ab8d70d4308f9f05bf3e0b25f950c394762acdaaa655",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "0.5",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "walnuts",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -475,16 +457,15 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
-            "quantity": "1/2",
+            "quantity": "0.5",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -519,49 +500,55 @@
       },
       "snapshot_sha256": "882128ca25e769e54bd112f04174956dbd10918f55cfbd8a84622c5f35936526",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": null,
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": null,
+                "reference_type": "recipe_total_reference",
                 "role": "prepare",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "onion",
                     "start": 9
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": null,
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "chopped onion",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -571,24 +558,22 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": null,
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": null,
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: approved as drafted."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -619,41 +604,55 @@
       },
       "snapshot_sha256": "d2a9d817c3089202e2ba4ddba19afce6fed74d4c19e3234868ee19aa16f2b568",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "explicit"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "already_present",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1 cup milk",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1",
+                      "fraction": null,
+                      "quote": "1 cup milk"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           }
         ],
-        "visible_rows": []
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "reference_type": "step_amount"
+          }
+        ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -694,49 +693,56 @@
       },
       "snapshot_sha256": "3eefbd5544408ee644156d65b65a3bb3a3e26265825013aec86d5506ea9aabc5",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "explicit"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1 cup milk",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1",
+                      "fraction": null,
+                      "quote": "1 cup milk"
+                    }
+                  ]
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "0.5",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "sugar",
                     "start": 23
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -745,17 +751,23 @@
         "visible_rows": [
           {
             "step_ref": "s1",
-            "ingredient_ref": "i2",
-            "portion_id": "p2",
-            "quantity": "1/2",
+            "ingredient_ref": "i1",
+            "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "quantity": "0.5",
+            "unit": "cup",
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: approved as drafted."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -786,52 +798,47 @@
       },
       "snapshot_sha256": "2bfcb40984c68cf6422d056d98f7f0a67ce8ebd75b6ace5a0cd4ef6d7bfbea36",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "stick",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "stick",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "butter",
                     "start": 11
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
-            "warnings": [
-              "unit_equivalence_unknown"
-            ]
+            "warnings": []
           }
         ],
         "visible_rows": [
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "stick",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: show the list amount in the list unit (1 stick). The step's 8 tbsp is not converted, and unit_equivalence_unknown is informational."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -866,56 +873,76 @@
       },
       "snapshot_sha256": "3e43218460c9285595f231fdcf5e3baa252ee85bc4e432d21126ad1a713925d3",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/4",
-            "unit": "cup",
-            "source": "explicit"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i1",
-            "quantity": "3/4",
-            "unit": "cup",
-            "source": "remainder"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "already_present",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/4",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1/4 cup sugar",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "3/4",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "remaining sugar",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s2",
+                      "quote": "remaining sugar"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
@@ -923,18 +950,24 @@
         ],
         "visible_rows": [
           {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "1/4",
+            "unit": "cup",
+            "reference_type": "step_amount"
+          },
+          {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "3/4",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -970,56 +1003,73 @@
       },
       "snapshot_sha256": "38e01d335438b3a444ad3d13732629d435b9b6f50db3bf0be655bb5b026c6fe6",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "fraction"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "remainder"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "half the sugar",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "half the sugar"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "remaining sugar",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s2",
+                      "quote": "remaining sugar"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "fraction",
+                      "quantity": "1/2",
+                      "fraction": "1/2",
+                      "quote": "half the sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
@@ -1029,24 +1079,22 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1082,31 +1130,80 @@
       },
       "snapshot_sha256": "5a415c5b5f57a606caa6aaf166f90991b8e55fba2300ca3fc8f5170ae052a601",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "ambiguous_allocation"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "3",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "oil",
+                    "start": 14
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "ambiguous_allocation"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "3",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "remaining oil",
+                    "start": 8
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           }
         ],
-        "visible_rows": []
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "3",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "quantity": "3",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Old key: needs_review items with null oil amounts. Now both steps are withheld with no items."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1137,23 +1234,47 @@
       },
       "snapshot_sha256": "fd5de927c997efef7f078e4f7ee9c32d3f66dfbc77536deeada99430780d4a67",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "ambiguous_allocation"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "4",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "butter",
+                    "start": 4
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           }
         ],
-        "visible_rows": []
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "4",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Old key: needs_review with a null butter item. Now withheld."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1189,32 +1310,17 @@
       },
       "snapshot_sha256": "0e3a90bfced79e73730d368137d9920384b8cf4cb2bb5ba9cc047e6446a7d61b",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "explicit"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "remainder"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "already_present",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1/4 cup sugar",
@@ -1224,25 +1330,74 @@
                     "quote": "1/4 cup sugar",
                     "start": 23
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    },
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "remaining sugar",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s2",
+                      "quote": "remaining sugar"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    },
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
@@ -1250,18 +1405,24 @@
         ],
         "visible_rows": [
           {
-            "step_ref": "s2",
+            "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: approved as drafted."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1305,49 +1466,48 @@
       },
       "snapshot_sha256": "aa505b6348b571d56bbfcbf293e6854a24d7f8612c26c3b0cc342a93b52e66c7",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "flour",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "0.5",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "sugar",
                     "start": 18
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -1355,7 +1515,7 @@
           {
             "step_ref": "s2",
             "state": "none",
-            "reminders": [],
+            "items": [],
             "warnings": [
               "prepared_mixture"
             ]
@@ -1365,24 +1525,22 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
-            "quantity": "1/2",
+            "quantity": "0.5",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Old key had s2 none without the warning. The prepared_mixture warning is now recorded on s2."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1435,56 +1593,48 @@
       },
       "snapshot_sha256": "385388c4360dd7b86e5ae56940051eaa8e36f1bbb07a4455649754a268670c21",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1/4",
-            "unit": "tsp",
-            "source": "total"
-          },
-          {
-            "id": "p3",
-            "ingredient_ref": "i3",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "dry ingredients",
                     "start": 12
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "0.25",
+                "unit": "tsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "dry ingredients",
                     "start": 12
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": [
@@ -1493,18 +1643,26 @@
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p3",
+                "ingredient_ref": "i3",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "milk",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -1514,32 +1672,29 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
-            "quantity": "1/4",
+            "quantity": "0.25",
             "unit": "tsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i3",
-            "portion_id": "p3",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: an undefined group whose members are obvious from the list (flour and salt are the dry ingredients) maps to those ingredients and records inferred_group."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1592,74 +1747,74 @@
       },
       "snapshot_sha256": "56b837f30290c0ab8fc398d52daa1cbc2b1bfa09ab8abd8770b77968756d2426",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1/4",
-            "unit": "tsp",
-            "source": "total"
-          },
-          {
-            "id": "p3",
-            "ingredient_ref": "i3",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "flour",
                     "start": 28
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "0.25",
+                "unit": "tsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "salt",
                     "start": 38
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p3",
+                "ingredient_ref": "i3",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "milk",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -1669,32 +1824,29 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
-            "quantity": "1/4",
+            "quantity": "0.25",
             "unit": "tsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i3",
-            "portion_id": "p3",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1729,49 +1881,55 @@
       },
       "snapshot_sha256": "d075040b2d7388798d66bd14586744368ba18bc8175e25d3bbcfc4e800eb98fa",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "2",
-            "unit": "tbsp",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
                 "role": "prepare",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "butter",
                     "start": 9
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "melted butter",
                     "start": 12
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -1781,24 +1939,22 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "2",
             "unit": "tbsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "2",
             "unit": "tbsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1833,56 +1989,65 @@
       },
       "snapshot_sha256": "00201cad7cb1d8ccb3665c16de11dead19af80a05791e67ff2267b3078b8c3dd",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "equal_split"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "equal_split"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "one portion",
                     "start": 45
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "equal_split",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "two equal portions"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "second portion",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "equal_split",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "two equal portions"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -1892,24 +2057,22 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -1944,49 +2107,88 @@
       },
       "snapshot_sha256": "f8c32294eda05358fa356d5c771216bca8bb318fd3cb02c2ae8fc52b0326e26d",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "explicit"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "already_present",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1/2 cup sugar",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/2",
+                      "fraction": null,
+                      "quote": "1/2 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "quantity_conflict"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar",
+                    "start": 4
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           }
         ],
-        "visible_rows": []
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "reference_type": "step_amount"
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: allocations are accepted in step order. Only the step that pushes the total past the list amount is withheld; the earlier 1/2 cup stands."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2026,13 +2228,11 @@
       },
       "snapshot_sha256": "718651c2af17a9a738ca2dcf4cd6e7bd6cc4ce5a9d04bec61eafecbcca87b0a3",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
             "state": "withheld",
-            "reminders": [],
+            "items": [],
             "warnings": [
               "ambiguous_identity"
             ]
@@ -2042,7 +2242,7 @@
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2073,13 +2273,11 @@
       },
       "snapshot_sha256": "0db090f5d565b79f62ebf8be63efafa58fc7d5e2b7d5f36d8d3fbbfe6877d43a",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
             "state": "none",
-            "reminders": [],
+            "items": [],
             "warnings": [
               "missing_quantity"
             ]
@@ -2088,8 +2286,8 @@
         "visible_rows": []
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Old key: needs_review. Now none: an ingredient without a listed amount has no reminder to show, so the step is not withheld. Owner walkthrough: approved as drafted."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2120,31 +2318,29 @@
       },
       "snapshot_sha256": "45f1ff01e3db766d3a32dfb49057568199b68be4c6c77efe53b1738dd29e3edd",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "tbsp",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "oil",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": [
@@ -2156,16 +2352,15 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "tbsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: the listed oil keeps its reminder; the unlisted cream gets none, and unsupported_ingredient is informational."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2196,23 +2391,47 @@
       },
       "snapshot_sha256": "d741c1a07c7701ae85d9ead4461a41a44d9c190a64da97a6d8753e1a11d64261",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "quantity_conflict"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "2 cups milk",
+                    "start": 4
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           }
         ],
-        "visible_rows": []
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2238,16 +2457,12 @@
       },
       "snapshot_sha256": "cb38ed19b4f387a0be82af09ef7522ccb51cc9c36f2b9658888717807d5e4852",
       "expected": {
-        "case_warnings": [
-          "missing_steps"
-        ],
-        "portions": [],
         "steps": [],
         "visible_rows": []
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2278,13 +2493,11 @@
       },
       "snapshot_sha256": "fe2e809876d676bcd3c5c5965ec6f69ec961a04b0e9ebadce0c6f61300c702f0",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
             "state": "withheld",
-            "reminders": [],
+            "items": [],
             "warnings": [
               "invalid_input"
             ]
@@ -2294,7 +2507,7 @@
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2325,13 +2538,11 @@
       },
       "snapshot_sha256": "e471a075262f3c969b212336be7a9ebfc7da49a9deff0e87435a641289132265",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
             "state": "none",
-            "reminders": [],
+            "items": [],
             "warnings": []
           }
         ],
@@ -2339,7 +2550,7 @@
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2370,31 +2581,29 @@
       },
       "snapshot_sha256": "0b9206cdaf410058ee065a12abd5857694eefeada731061f2dfa023416d9afad",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "milk",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": [
@@ -2406,16 +2615,15 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
-        "status": "owner-reviewed",
-        "notes": "Owner walkthrough: approved as drafted."
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2446,31 +2654,29 @@
       },
       "snapshot_sha256": "a8ec69e56b53bad2cee188d3c4e801caa9efbeb3ad517ca8f771f3a8daba6a81",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "sugar",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": [
@@ -2482,16 +2688,15 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2523,13 +2728,11 @@
       },
       "snapshot_sha256": "286f2861213be7367b4bbbf056b821e80ef95639756e095089240e9b8893ee36",
       "expected": {
-        "case_warnings": [],
-        "portions": [],
         "steps": [
           {
             "step_ref": "s1",
             "state": "none",
-            "reminders": [],
+            "items": [],
             "warnings": [
               "ignored_instruction"
             ]
@@ -2539,7 +2742,7 @@
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": null
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2589,85 +2792,160 @@
       },
       "snapshot_sha256": "d00afd75f96944b7192032196cfcdba8da4da0ffb7ef39dcfd36c1c4e38c0201",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/4",
-            "unit": "cup",
-            "source": "explicit"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i1",
-            "quantity": "3/4",
-            "unit": "cup",
-            "source": "remainder"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "withheld",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/4",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1/4 cup sugar",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    }
+                  ]
+                }
+              },
+              {
+                "ingredient_ref": "i2",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "oil",
+                    "start": 31
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
-            "warnings": [
-              "ambiguous_allocation"
-            ]
+            "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "3/4",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "remaining sugar",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s2",
+                      "quote": "remaining sugar"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/4",
+                      "fraction": null,
+                      "quote": "1/4 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s3",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "ambiguous_allocation"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i2",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "oil",
+                    "start": 13
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           }
         ],
         "visible_rows": [
           {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "1/4",
+            "unit": "cup",
+            "reference_type": "step_amount"
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "quantity": "2",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
+          },
+          {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "3/4",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
+          },
+          {
+            "step_ref": "s3",
+            "ingredient_ref": "i2",
+            "quantity": "2",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Added after the probe. The oil split is unknown, so s1 and s3 are withheld, but s1 still records its 1/4 cup sugar so the remainder in s2 is 3/4 cup."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2712,74 +2990,84 @@
       },
       "snapshot_sha256": "e37b46b5aa6e78b20bc3e793625e1e2bc425d69c6c88315a75e840b8fcd41d77",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "equal_split"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p3",
-            "ingredient_ref": "i1",
-            "quantity": "1",
-            "unit": "cup",
-            "source": "equal_split"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "one portion",
                     "start": 45
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "equal_split",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "two equal portions"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "sugar",
                     "start": 65
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p3",
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "second portion",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "equal_split",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "two equal portions"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -2789,32 +3077,29 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p3",
             "quantity": "1",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Added after the probe. Only the flour is split; the sugar in the same step keeps its list total."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -2859,92 +3144,147 @@
       },
       "snapshot_sha256": "2c29e40fea0e99b54e252565559fe54b4191f5e21b78704f02d411019c4a49ce",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "fraction"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "remainder"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "prepare",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "half the butter",
                     "start": 5
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "half the butter"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "melted butter",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "half the butter"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s3",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "prepare",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "remaining butter",
                     "start": 11
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s3",
+                      "quote": "remaining butter"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "fraction",
+                      "quantity": "1/2",
+                      "fraction": "1/2",
+                      "quote": "half the butter"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s4",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "softened butter",
                     "start": 12
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s3",
+                      "quote": "remaining butter"
+                    },
+                    {
+                      "step_ref": "s4",
+                      "quote": "softened butter"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "fraction",
+                      "quantity": "1/2",
+                      "fraction": "1/2",
+                      "quote": "half the butter"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
@@ -2954,40 +3294,36 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s3",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s4",
             "ingredient_ref": "i1",
-            "portion_id": "p2",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Added after the probe. A fraction portion and a remainder portion are each prepared and then reused; each is grounded where it first appears."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -3033,74 +3369,97 @@
       },
       "snapshot_sha256": "4c05ddf284410489624d10562d1406343c55b15ff744facad6aee43d90450e10",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "fraction"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "2",
-            "unit": "cup",
-            "source": "total"
-          },
-          {
-            "id": "p3",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "remainder"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "half the sugar",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1/2",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "half the sugar"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "flour",
                     "start": 34
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "fraction",
+                  "fraction": "1",
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s1",
+                      "quote": "all of the flour"
+                    }
+                  ],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p3",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "remaining sugar",
                     "start": 8
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "remainder",
+                  "fraction": null,
+                  "basis_evidence": [
+                    {
+                      "step_ref": "s2",
+                      "quote": "remaining sugar"
+                    }
+                  ],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "fraction",
+                      "quantity": "1/2",
+                      "fraction": "1/2",
+                      "quote": "half the sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
@@ -3110,32 +3469,29 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
             "quantity": "2",
             "unit": "cup",
-            "qualifier": null
+            "reference_type": "step_amount"
           },
           {
             "step_ref": "s2",
             "ingredient_ref": "i1",
-            "portion_id": "p3",
             "quantity": "1/2",
             "unit": "cup",
-            "qualifier": "remaining"
+            "reference_type": "step_amount"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Added after the probe. The fraction belongs to the sugar; the flour in the same step keeps its list total."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -3175,57 +3531,121 @@
       },
       "snapshot_sha256": "67c13ac007a6d054937810a7d2886101b156f4374a57e3315cd08590f5567310",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "1/2",
-            "unit": "cup",
-            "source": "explicit"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "already_present",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "1/2",
+                "unit": "cup",
+                "reference_type": "step_amount",
                 "role": "use",
-                "stated": true,
                 "evidence": [
                   {
                     "quote": "1/2 cup sugar",
                     "start": 4
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "explicit",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": [
+                    {
+                      "step_ref": "s1",
+                      "basis": "explicit",
+                      "quantity": "1/2",
+                      "fraction": null,
+                      "quote": "1/2 cup sugar"
+                    }
+                  ]
+                }
               }
             ],
             "warnings": []
           },
           {
             "step_ref": "s2",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "quantity_conflict"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "3/4 cup sugar",
+                    "start": 4
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           },
           {
             "step_ref": "s3",
-            "state": "withheld",
-            "reminders": [],
-            "warnings": [
-              "quantity_conflict"
-            ]
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i1",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "1/4 cup sugar",
+                    "start": 9
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
           }
         ],
-        "visible_rows": []
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "quantity": "1/2",
+            "unit": "cup",
+            "reference_type": "step_amount"
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "reference_type": "recipe_total_reference"
+          },
+          {
+            "step_ref": "s3",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Added from PR #718 review. The earlier 1/2 cup stands; s2 overflows the 1 cup total, so s2 and the later new sugar allocation in s3 are withheld."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     },
     {
@@ -3265,49 +3685,48 @@
       },
       "snapshot_sha256": "8b0a8d862c6e5075fc1b925ab04f6bfe1c7ed5ec76006576beffd9e1f0abd58d",
       "expected": {
-        "case_warnings": [],
-        "portions": [
-          {
-            "id": "p1",
-            "ingredient_ref": "i1",
-            "quantity": "2",
-            "unit": "tbsp",
-            "source": "total"
-          },
-          {
-            "id": "p2",
-            "ingredient_ref": "i2",
-            "quantity": "1",
-            "unit": null,
-            "source": "total"
-          }
-        ],
         "steps": [
           {
             "step_ref": "s1",
-            "state": "add",
-            "reminders": [
+            "state": "referenced",
+            "items": [
               {
-                "portion_id": "p1",
+                "ingredient_ref": "i1",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "olive oil",
                     "start": 11
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               },
               {
-                "portion_id": "p2",
+                "ingredient_ref": "i2",
+                "quantity": "1",
+                "unit": null,
+                "reference_type": "recipe_total_reference",
                 "role": "use",
-                "stated": false,
                 "evidence": [
                   {
                     "quote": "onion",
                     "start": 35
                   }
-                ]
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
               }
             ],
             "warnings": []
@@ -3317,25 +3736,640 @@
           {
             "step_ref": "s1",
             "ingredient_ref": "i1",
-            "portion_id": "p1",
             "quantity": "2",
             "unit": "tbsp",
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           },
           {
             "step_ref": "s1",
             "ingredient_ref": "i2",
-            "portion_id": "p2",
             "quantity": "1",
             "unit": null,
-            "qualifier": null
+            "reference_type": "recipe_total_reference"
           }
         ]
       },
       "review": {
         "status": "draft-ai-authored",
-        "notes": "Added from PR #718 review. The emoji are outside the Basic Multilingual Plane, so evidence offsets count Unicode code points, not UTF-16 code units."
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
+      }
+    },
+    {
+      "id": "37",
+      "band": "hard",
+      "scenarios": [
+        "partial",
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "white mushrooms",
+            "quantity": "8",
+            "unit": "oz",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "shiitake mushrooms",
+            "quantity": "4",
+            "unit": "oz",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i3",
+            "name": "parsley",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Chop the parsley."
+          },
+          {
+            "ref": "s2",
+            "text": "Saute the mushrooms."
+          }
+        ]
+      },
+      "snapshot_sha256": "da721630254fa588353c593d4345c36da1a8a760e8b6c9831017bec42dc95cf3",
+      "expected": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "prepare",
+                "evidence": [
+                  {
+                    "quote": "parsley",
+                    "start": 9
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i3",
+            "quantity": "2",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
+      }
+    },
+    {
+      "id": "38",
+      "band": "hard",
+      "scenarios": [
+        "partial",
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "plain yogurt for marinade",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "plain yogurt for sauce",
+            "quantity": "0.5",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i3",
+            "name": "turmeric",
+            "quantity": "1",
+            "unit": "tsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Add the turmeric to the bowl."
+          },
+          {
+            "ref": "s2",
+            "text": "Mix in the yogurt."
+          }
+        ]
+      },
+      "snapshot_sha256": "d6a789e4f013c0f88aa3b2f3e99efd17600d385f950f82bae2a47ba5863250bb",
+      "expected": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "quantity": "1",
+                "unit": "tsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "turmeric",
+                    "start": 8
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i3",
+            "quantity": "1",
+            "unit": "tsp",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
+      }
+    },
+    {
+      "id": "39",
+      "band": "hard",
+      "scenarios": [
+        "partial",
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "red bell pepper",
+            "quantity": "1",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "green bell pepper",
+            "quantity": "2",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i3",
+            "name": "rice",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Rinse the rice."
+          },
+          {
+            "ref": "s2",
+            "text": "Dice the pepper."
+          }
+        ]
+      },
+      "snapshot_sha256": "79208a2cddb3285079751c88dbadc7560456f9152e5b47c02a2d9e08d99e3f17",
+      "expected": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "quantity": "1",
+                "unit": "cup",
+                "reference_type": "recipe_total_reference",
+                "role": "prepare",
+                "evidence": [
+                  {
+                    "quote": "rice",
+                    "start": 10
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i3",
+            "quantity": "1",
+            "unit": "cup",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
+      }
+    },
+    {
+      "id": "40",
+      "band": "hard",
+      "scenarios": [
+        "partial",
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "chicken stock for rice",
+            "quantity": "2",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "chicken stock for gravy",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i3",
+            "name": "carrots",
+            "quantity": "3",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Peel the carrots."
+          },
+          {
+            "ref": "s2",
+            "text": "Pour in the chicken stock."
+          }
+        ]
+      },
+      "snapshot_sha256": "227b30e6c1513ba1e58e6a03ecd6356aa9a8a09aa94144929a873b247263dde9",
+      "expected": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "quantity": "3",
+                "unit": null,
+                "reference_type": "recipe_total_reference",
+                "role": "prepare",
+                "evidence": [
+                  {
+                    "quote": "carrots",
+                    "start": 9
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i3",
+            "quantity": "3",
+            "unit": null,
+            "reference_type": "recipe_total_reference"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
+      }
+    },
+    {
+      "id": "41",
+      "band": "hard",
+      "scenarios": [
+        "partial",
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "dark chocolate for cake",
+            "quantity": "3",
+            "unit": "oz",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "dark chocolate for glaze",
+            "quantity": "2",
+            "unit": "oz",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i3",
+            "name": "vanilla extract",
+            "quantity": "1",
+            "unit": "tsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Stir in the vanilla extract."
+          },
+          {
+            "ref": "s2",
+            "text": "Melt the dark chocolate."
+          }
+        ]
+      },
+      "snapshot_sha256": "ddfcc5979309f4f230fbb17f9e7999f66ee100b2d7c871f8dcf79cf3b9bd3f35",
+      "expected": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "quantity": "1",
+                "unit": "tsp",
+                "reference_type": "recipe_total_reference",
+                "role": "use",
+                "evidence": [
+                  {
+                    "quote": "vanilla extract",
+                    "start": 12
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i3",
+            "quantity": "1",
+            "unit": "tsp",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
+      }
+    },
+    {
+      "id": "42",
+      "band": "hard",
+      "scenarios": [
+        "partial",
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "fresh basil for sauce",
+            "quantity": "0.5",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "fresh basil for garnish",
+            "quantity": "0.25",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i3",
+            "name": "pine nuts",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Toast the pine nuts."
+          },
+          {
+            "ref": "s2",
+            "text": "Add the basil."
+          }
+        ]
+      },
+      "snapshot_sha256": "f184e7156dae4618858c359eb196cab7d41716895c5fe4394061e20f735bfc40",
+      "expected": {
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "referenced",
+            "items": [
+              {
+                "ingredient_ref": "i3",
+                "quantity": "2",
+                "unit": "tbsp",
+                "reference_type": "recipe_total_reference",
+                "role": "prepare",
+                "evidence": [
+                  {
+                    "quote": "pine nuts",
+                    "start": 10
+                  }
+                ],
+                "provenance": {
+                  "basis": "total",
+                  "fraction": null,
+                  "basis_evidence": [],
+                  "source_amounts": []
+                }
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "withheld",
+            "items": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i3",
+            "quantity": "2",
+            "unit": "tbsp",
+            "reference_type": "recipe_total_reference"
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Revised amount-kind expectation is an unreviewed development draft."
       }
     }
-  ]
+  ],
+  "retired_heldout": {
+    "reference": "examples/heldout-v1.json",
+    "status": "exposed_not_reusable",
+    "requirements": "Historical allocation-contract data only. Do not use for prompt tuning or P05 qualification."
+  }
 }

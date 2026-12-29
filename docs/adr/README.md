@@ -20,7 +20,8 @@ We follow a simple format for ADRs:
 | ADR | Title | Status |
 |-----|-------|--------|
 | [001](./ADR-001-security-headers-and-cors-baseline.md) | Security Headers and CORS Configuration Baseline | Accepted |
-| [002](./ADR-002-step-ingredient-annotation-output-contract.md) | Step Ingredient Annotation Output Contract | Accepted |
+| [002](./ADR-002-step-ingredient-annotation-output-contract.md) | Step Ingredient Annotation Output Contract | Superseded |
+| [003](./ADR-003-recipe-total-references-beside-target-steps.md) | Recipe-total references beside target steps | Accepted |
 
 ## Contributing
 

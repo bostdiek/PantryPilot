@@ -5,7 +5,7 @@ import os
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import ValidationInfo, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,6 +43,19 @@ class Settings(BaseSettings):
         "low"
     )
     OPENAI_API_KEY: str | None = None
+
+    # Step-annotation generation is isolated from chat and extraction settings.
+    STEP_ANNOTATION_PROVIDER: Literal["openai", "gemini"] = "openai"
+    STEP_ANNOTATION_OPENAI_MODEL: str = "gpt-6-luna"
+    STEP_ANNOTATION_OPENAI_REASONING_EFFORT: Literal[
+        "low", "medium", "high", "xhigh"
+    ] = "medium"
+    STEP_ANNOTATION_GEMINI_MODEL: str = "gemini-4-neon"
+    STEP_ANNOTATION_GEMINI_THINKING_LEVEL: Literal[
+        "minimal", "low", "medium", "high", "xhigh"
+    ] = "medium"
+    STEP_ANNOTATION_TIMEOUT_SECONDS: int = Field(default=30, gt=0, le=600)
+    STEP_ANNOTATION_MAX_OUTPUT_TOKENS: int = Field(default=4096, gt=0, le=16384)
 
     # Model names - generic names that apply to either provider
     # These are used by the model factory to select the appropriate model

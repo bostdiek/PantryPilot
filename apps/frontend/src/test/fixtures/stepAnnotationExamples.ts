@@ -1,4 +1,4 @@
-export type StepState = 'add' | 'already_present' | 'withheld' | 'none';
+export type StepState = 'referenced' | 'withheld' | 'none';
 
 export interface SnapshotIngredient {
   ref: string;
@@ -18,19 +18,20 @@ export interface SnapshotStep {
 export interface VisibleRow {
   step_ref: string;
   ingredient_ref: string;
-  portion_id: string;
   quantity: string;
   unit: string | null;
-  qualifier: 'remaining' | null;
+  reference_type: 'step_amount' | 'recipe_total_reference';
 }
 
 export interface StepResult {
   step_ref: string;
   state: StepState;
-  reminders: {
-    portion_id: string;
+  items: {
+    ingredient_ref: string;
+    quantity: string;
+    unit: string | null;
+    reference_type: 'step_amount' | 'recipe_total_reference';
     role: 'prepare' | 'use';
-    stated: boolean;
     evidence: { quote: string; start: number }[];
   }[];
   warnings: string[];
@@ -47,14 +48,6 @@ export interface StepAnnotationExample {
   };
   snapshot_sha256: string;
   expected: {
-    case_warnings: string[];
-    portions: {
-      id: string;
-      ingredient_ref: string;
-      quantity: string;
-      unit: string | null;
-      source: string;
-    }[];
     steps: StepResult[];
     visible_rows: VisibleRow[];
   };

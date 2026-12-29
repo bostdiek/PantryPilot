@@ -2,11 +2,11 @@
 
 ## Status
 
-**Accepted**. Contract version 1.0.0 is frozen in `contracts/step-ingredient-annotations/` (#707).
+**Superseded by [ADR-003](./ADR-003-recipe-total-references-beside-target-steps.md).** The allocation contract described below was replaced before release; this record retains its historical decision and probe evidence.
 
 ## Context
 
-Recipe steps often say "add the sugar" without the amount, so cooks scroll back to the ingredient list. Issue #706 adds step amount reminders that a model generates and the owner approves. Before storage (#708), validation (#709), generation (#711), and the recipe page (#715) are built, they need one contract that settles four things:
+Recipe steps often say "add the sugar" without the amount, so cooks scroll back to the ingredient list. Issue #706 adds step amount reminders that a model generates and the owner approves. Before storage (#708), validation (#709), generation (#710), and the recipe page (#715) are built, they need one contract that settles four things:
 
 * what recipe data the model sees
 * what the model returns
@@ -53,8 +53,8 @@ Candidate B is rejected. Its schema is kept with the probe record.
   * The output is close to what is displayed, so prompts, review screens, and tests can be read directly.
   * #709 starts from 36 valid outputs and 31 labelled invalid ones in `examples/v1-outputs.json`.
 * **Harder or still open**
-  * The validator checks arithmetic, not reading. A model can misread a step (for example, treat "half the sugar" as the whole amount) and still pass. Measurement in #711 against the reviewed cases and owner review are the mitigation.
+  * The validator checks arithmetic, not reading. A model can misread a step (for example, treat "half the sugar" as the whole amount) and still pass. Measurement in #710 against the reviewed cases and owner review are the mitigation.
   * Arithmetic checks can't judge meaning. A model can pick the wrong ingredients for a group with internally consistent numbers. The `inferred_group` warning, together with owner approval of the whole recipe, is the mitigation.
-  * The evidence is one sample per candidate, on short synthetic cases, through a harness without provider-enforced structured output. Generation (#711) must measure again with the production prompt and strict mode. It must also confirm provider support for `pattern`, `minLength`, and `minItems`, or enforce them only in the validator.
+  * The evidence is one sample per candidate, on short synthetic cases, through a harness without provider-enforced structured output. Generation (#710) must measure again with the production prompt and strict mode. It must also confirm provider support for `pattern`, `minLength`, and `minItems`, or enforce them only in the validator.
   * The development set is only partly owner-reviewed (9 of 36). Full approval and a separate held-out set remain open, carried to #710. No release-quality claim is made.
   * Any change to the snapshot fields, output schema, vocabulary, or policy needs a new contract version and a superseding ADR.

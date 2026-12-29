@@ -1,176 +1,181 @@
 # Step ingredient annotation contract
 
-Status: **frozen, version 1.0.0**. The selected model output is Candidate A, quantity with provenance ([ADR-002](../../docs/adr/ADR-002-step-ingredient-annotation-output-contract.md)). The examples are AI-authored. The owner has reviewed nine of them, and the set is not an owner-approved benchmark.
+Status: **pre-release greenfield draft, version 1.0.0**. This draft changes the totals-only decision in [ADR-003](../../docs/adr/ADR-003-recipe-total-references-beside-target-steps.md). Its ADR successor and approval are required before release. The identifier is retained for the initial release only. After release, any field, vocabulary, or behavior change requires a new contract and schema version.
 
-A change to any field, vocabulary, or rule in this folder needs a new contract version and a new ADR.
+The feature places a relevant ingredient amount beside each target step. It uses a stated or mathematically determined step amount when supported; otherwise it shows the full listed amount as a clearly labeled recipe-total reference. It never guesses an unstated split.
 
-This folder defines what a step amount reminder is before storage, prompts, validation, and the recipe page are built. Issue #707 owns this contract. Persistence (#708), the validator (#709), and generation (#711) consume it.
+Issue #707 owns this output contract. Persistence (#708), validation (#709), and generation (#710) consume it. The parent feature and downstream consumer handoffs remain tracked separately.
 
 ## Contents
 
 | Path | Purpose |
 |------|---------|
-| [schemas/snapshot.v1.schema.json](schemas/snapshot.v1.schema.json) | Source snapshot: the only recipe data a model sees |
-| [schemas/output-quantity.v1.schema.json](schemas/output-quantity.v1.schema.json) | Selected model output: amounts plus provenance for each step |
-| [examples/v1.json](examples/v1.json) | 36 development cases with expected portions, step results, and visible rows |
-| [examples/v1-outputs.json](examples/v1-outputs.json) | A valid model output for every case, plus labelled invalid outputs for the validator (#709) |
-| [probe/](probe/README.md) | Feasibility probe record, including the rejected Candidate B schema |
+| [schemas/snapshot.v1.schema.json](schemas/snapshot.v1.schema.json) | Immutable source snapshot |
+| [schemas/output-quantity.v1.schema.json](schemas/output-quantity.v1.schema.json) | One target-step response with quantity provenance |
+| [examples/v1.json](examples/v1.json) | Transformed draft references; not approved for qualification |
+| [examples/heldout-v1.json](examples/heldout-v1.json) | Retired, exposed allocation-era data; not reusable |
+| [examples/v1-outputs.json](examples/v1-outputs.json) | Target-step examples and labelled validator failures |
+| [probe/](probe/README.md) | Historical feasibility-probe record, not an active contract |
 
-Backend tests (`apps/backend/tests/test_step_annotation_contract.py`) and frontend tests (`apps/frontend/src/test/stepAnnotationContract.test.ts`) both load the examples from this folder.
+Backend tests and frontend fixture tests load the shared examples from this folder.
 
 ## Source snapshot
 
-A snapshot is an immutable copy of the recipe fields that a model may read.
+A snapshot is an immutable copy of the recipe fields a model may read.
 
-* **Ingredients**: `ref`, `name`, `quantity`, `unit`, `prep` (`method`, `size_descriptor`), `optional`, and `note`.
-* **Steps**: `ref` and verbatim `text`.
-* **Servings**: `min` and `max`.
+* Ingredients contain `ref`, `name`, `quantity`, `unit`, `prep` (`method`, `size_descriptor`), `optional`, and `note`.
+* Steps contain `ref` and verbatim `text`. Servings contain `min` and `max`.
+* The snapshot excludes database IDs, timestamps, title, description, tags, and nutrition.
+* Ingredient refs are `i1`, `i2`, and so on in list order. Step refs are `s1`, `s2`, and so on in instruction order. Refs are local to one snapshot and map back to source rows only inside the application.
+* A listed `quantity` is stored as its original decimal, integer, or fraction string. Arithmetic comparison uses exact rational values; the visible row preserves the source string and unit.
+* Each example's `snapshot_sha256` checks fixture integrity. It is not the persistence fingerprint owned by #708.
 
-Excluded fields include database UUIDs, timestamps, the recipe title, the description, tags, and nutrition.
+## Target-step output
 
-* **Snapshot-local refs.** Ingredients are `i1`, `i2`, … in list order. Steps are `s1`, `s2`, … in instruction order. Refs exist only within one snapshot. Live recipe-ingredient UUIDs change when the recipe is edited, so they never appear in model input or output. The application maps refs back to rows when it stores the snapshot.
-* **Exact quantities.** A `quantity` is the stored value written exactly as a decimal or integer string, such as `0.75` or `2`. A fraction string such as `3/4` is also accepted. The application never rounds or guesses: `0.333` stays 333/1000 and is never read as 1/3. All arithmetic uses exact rationals. Model output quantities and fractions are never negative; a negative listed amount withholds its step (case 26).
-* **Binding.** Every snapshot field is part of the source binding. The persistence layer (#708) owns the fingerprint algorithm and storage. Each example also carries `snapshot_sha256`, the SHA-256 of the snapshot serialized as JSON with sorted keys, no whitespace, and UTF-8 encoding. That hash only checks the integrity of the examples. It is not the #708 fingerprint.
+Each response represents exactly one target step. Its request receives the full snapshot so the model can understand ingredient use in recipe context. The response cannot add or revise another step.
 
-## Resolved annotation
+```json
+{
+  "step_ref": "s1",
+  "items": [
+    {
+      "ingredient_ref": "i1",
+      "quantity": "1",
+      "unit": "cup",
+      "reference_type": "recipe_total_reference",
+      "role": "use",
+      "provenance": {
+        "basis": "total",
+        "fraction": null,
+        "basis_evidence": [],
+        "source_amounts": []
+      },
+      "evidence": [
+        {
+          "quote": "milk"
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}
+```
 
-Both candidates resolve to the same application-level result, and the examples record that result.
+Each item identifies a listed ingredient and uses the listed unit without conversion. A `step_amount` is an amount stated or determined for that step. A `recipe_total_reference` is the full listed quantity, explicitly labeled as a recipe total, not a step allocation.
 
-* **Portion**: one quantity of one ingredient that the recipe consumes, with `id`, `ingredient_ref`, `quantity`, `unit`, and `source`. The `source` is one of `total`, `explicit`, `fraction`, `equal_split`, or `remainder`. Each portion is counted once in allocation checks. Resolved portions of an ingredient never add up to more than its listed total.
-* **Reminder**: a link from a step to a portion. It has a `role` (`prepare` or `use`), a `stated` flag (`true` when the step text already gives the amount), and evidence spans. Each span is a verbatim `quote` and its `start` offset in the step text. When identical text repeats in a step, the offset identifies which occurrence is meant. `start` is a 0-based count of Unicode code points into the exact snapshot step text, with no normalization. JavaScript string indexes count UTF-16 code units, so JavaScript consumers must convert, for example by indexing `Array.from(text)`.
-* **Step result**: `state` plus `reminders` and `warnings`.
+`role` is `prepare` when the step prepares an ingredient and `use` when it uses one. Preparation and later use of the same portion do not consume it twice. A target step has at most one item per ingredient; when it uses multiple stated amounts of the same ingredient, the step amount is their sum.
 
-  | State | Meaning |
-  |-------|---------|
-  | `add` | At least one reminder the step text does not already state. Nothing in the step is unresolved. |
-  | `already_present` | Every relevant amount is already in the step text. |
-  | `withheld` | Something in the step is unresolved. The step shows no numbers or reminders, but may record resolved allocations so later remainders can be calculated. |
-  | `none` | No raw ingredient amount applies to the step. |
+Evidence quotes must occur verbatim in the target step. Their application-side offsets count Unicode code points in the exact step text. The model never changes recipe text.
 
-* **Visible row**: what the recipe page shows beside a step: `step_ref`, `ingredient_ref`, `portion_id`, `quantity`, `unit`, and `qualifier` (`null` or `remaining`). Visible rows are exactly the unstated reminders on `add` steps. Display formatting, such as mixed numbers, is left to the frontend (#715).
+### Quantity provenance
 
-Quantities in portions and visible rows are canonical rational strings: an integer, or a reduced fraction with a denominator above 1, like `3/4`.
+Every item has a `provenance` object with `basis`, `fraction`, `basis_evidence`, and `source_amounts`. `basis_evidence` contains `{step_ref, quote}` objects. Each source amount contains `{step_ref, basis, quantity, fraction, quote}`; its basis is `explicit`, `fraction`, or `equal_split`. Source quotes refer to the immutable snapshot, not another target-step response.
 
-## Policy
+| Basis | Required inputs | Calculation |
+|-------|-----------------|-------------|
+| `total` | No fraction, basis evidence, or source amounts | Full listed quantity; label `recipe_total_reference` |
+| `explicit` | One or more distinct stated quantities in the target step; no fraction or basis evidence | Sum the source amounts; label `step_amount` |
+| `fraction` | Fraction and source-step evidence; no source amounts | Listed quantity multiplied by the fraction |
+| `equal_split` | Fraction and source-step evidence of the split; no source amounts | Listed quantity multiplied by the fraction |
+| `remainder` | Target-step evidence and one or more distinct earlier source amounts; no fraction | Listed quantity minus the source amounts |
 
-1. **Preparation and later use.** "Chop the onion" and "Add the chopped onion" each get a reminder for the same portion. The portion is counted once.
-2. **Existing amounts per ingredient.** An amount already stated for one ingredient does not stop reminders for other ingredients in the same step. Repeated explicit mentions of the same ingredient in one step add up to one stated portion: 1/4 cup plus 1/4 cup is 1/2 cup already present.
-3. **No unit conversions.** When a step gives an amount in a different unit from the list, such as tablespoons for a stick or a weight for a count, nothing is converted and nothing conflicts. If that step is the ingredient's only use, it gets a normal reminder for the list amount in the list unit, with the informational `unit_equivalence_unknown` warning. If the ingredient is also used elsewhere, the split can't be known, so the step is withheld with `ambiguous_allocation`.
-4. **Arithmetic only from explicit allocations** in the same unit: half, equal portions, and the remainder after known portions. Words like "Divided", "some", and "a little" are not allocations.
-5. **Ingredient groups.** A group the recipe defines, such as "mix the flour and salt (the dry ingredients)", maps to its named members. A group the recipe doesn't define, such as "the dry ingredients", maps to the listed ingredients when membership is obvious from their names. Those reminders use the group phrase as evidence and record the informational `inferred_group` warning, so the validator and the owner can tell them apart from named uses. When membership is not obvious, the step is withheld with `ambiguous_identity`.
-6. **Withhold unresolved steps.** These warnings withhold the step:
+Fraction and equal-split source amounts are themselves re-derived from the listed total. Numeric literals and supported written fractions in each claim must appear in its source quote; equal splits can use a quoted count of equal portions. For explicit amounts, the claimed quantity must match the amount in the same ingredient mention, together with the listed unit if present. A broader quote may also mention other ingredients, but their quantities cannot serve as this ingredient's operand. Unit matching is case-insensitive, with an optional plural `s`; other spellings are not converted. When this source binding cannot be verified, the validator uses the labeled total if available, otherwise rejects the target-step output. Source-amount quotes must identify distinct, non-overlapping occurrences. Invalid operands remain failures; an undetermined split should instead be returned as a recipe-total reference. The same-unit, unambiguous explicit quantity may be used even if the ingredient list has no quantity. Unsupported wording or units must not be converted or guessed.
 
-   * `ambiguous_allocation`
-   * `ambiguous_identity`
-   * `quantity_conflict`
-   * `invalid_input`
+For example, if one cup of sugar is used twice as `1/4 cup sugar` in one step and the next step uses the remainder, the two distinct earlier amounts sum to one-half cup, leaving one-half cup. If one cup is divided into two equal portions, each portion is one-half cup.
 
-   Allocations are accepted in step order. When a step's allocation would push an ingredient past its listed total, that step is withheld with `quantity_conflict`, along with every later step that makes a new allocation of the same ingredient. Reusing a portion accepted earlier is not a new allocation, but reusing a portion that failed validation fails the same way, so that step is withheld too. Earlier allocations stand. Amounts of failed portions stay in the validator's tally as claimed, but they are never accepted as resolved portions or shown.
+When a step quantity conflicts with the ingredient list or another detectable
+source amount, the original step remains unchanged and the reference shows the
+labeled recipe total. A supported partial quantity is not a conflict merely
+because it differs from the full recipe total.
 
-   A withheld step still records the allocations it can resolve. In "Add 1/4 cup sugar and a little oil", the oil split is unknown, so the step is withheld, but its 1/4 cup of sugar is recorded so that a later "remaining sugar" is 3/4 cup. Recorded items on a withheld step are never shown. A remainder after an allocation that can't be resolved is itself withheld with `ambiguous_allocation`.
-7. **Informational warnings** don't withhold a step:
+## Warnings and validation
 
-   * `prepared_mixture`: a mixture made earlier is reused. That is not a fresh allocation of its ingredients.
-   * `ignored_instruction`: embedded directives in recipe text are data and change nothing.
-   * `missing_quantity`: the ingredient has no listed amount (for example "to taste"), so there is nothing to remind.
-   * `unsupported_ingredient`: the step uses something that isn't in the list. It gets no reminder, and listed ingredients in the same step keep theirs.
-   * `unit_equivalence_unknown`: see rule 3.
-   * `inferred_group`: see rule 5.
+The model returns warning codes, not a step state. The validator derives a state for each target step:
 
-   A recipe with no steps gets the output-level warning `missing_steps` and an empty step list. The validator doesn't check this warning.
-8. **Optional ingredients.** An optional ingredient that the recipe uses gets its normal reminder. One the step explicitly omits gets none.
-9. **Recipe-level review.** The owner approves or rejects a recipe's validated reminders as a whole. Withheld steps stay hidden in an approved recipe. A review outcome records `approved` or `rejected`, the source fingerprint, and the contract version. Its storage shape belongs to persistence (#708), so this folder has no schema for it.
-10. **Edits.** Owners never edit generated numbers. To fix a reminder, edit the source recipe.
+| Derived state | Meaning |
+|---------------|---------|
+| `referenced` | At least one source-bound step amount or recipe-total reference passed validation |
+| `none` | No listed numeric amount applies to this step |
+| `withheld` | The response includes `ambiguous_identity` or `invalid_input`; no rows are shown |
 
-   Re-review is required after:
+Warnings are limited to `ambiguous_identity`, `missing_quantity`, `unsupported_ingredient`, `invalid_input`, `prepared_mixture`, `ignored_instruction`, and `inferred_group`.
 
-   * changes to any snapshot field
-   * changes to ingredient order or step order
+* A missing listed amount produces no total reference. An explicit supported step amount may still be shown.
+* An unsupported ingredient produces no item. Valid listed ingredients in the same step remain eligible.
+* `ambiguous_identity` and `invalid_input` withhold the target step.
+* `prepared_mixture`, `ignored_instruction`, and `inferred_group` are informational. They do not change a listed amount.
+* A schema error, wrong target step, unknown ingredient ref, duplicate ingredient item, invalid amount, wrong reference label, or missing evidence rejects this target-step response. An unsupported source amount or unit uses the labeled total when available; otherwise it rejects the response. The caller records failures for that step and retains valid sibling results.
 
-   Re-review is not required after:
+The validator does not interpret recipe wording or decide whether an ingredient or operation is semantically relevant. It checks IDs, quote occurrences, numeric literals, exact rational calculations, and labels. These checks do not prove the model interpreted the recipe correctly. Independently reviewed references and owner review remain release gates.
 
-   * metadata-only edits outside the snapshot
-   * replacing an ingredient's UUID when its snapshot fields are unchanged
-11. **Untrusted text.** All recipe text is data. Model output may only use supplied refs, and evidence must quote the step verbatim.
+For an explicit amount, a conservative check also uses the labeled total when
+earlier literal amount, unit, and ingredient-name mentions would exceed the
+listed total when added to it. The resolved reminder records `source_conflict`
+as its fallback reason, and the log summary records the count. This can fall
+back for preparation reuse and does not detect every conflict or establish
+whether a mention represents consumption.
 
-## Model output
+For explicit amounts and remainders, the validator also checks for omitted
+literal amount, unit, and exact ingredient-name mentions in the target step or
+earlier steps, respectively. If a mention lacks a distinct source operand, it
+uses the labeled recipe total and records `source_incomplete`. When no listed
+total exists, the output is rejected rather than inventing a fallback. This
+conservative check can fall back for preparation reuse and cannot detect every
+omitted use, alias, unit variant, or ambiguous relationship. It does not prove
+that a source mention was consumed or that an amount is semantically correct.
+When an explicit target-step amount contradicts a derived amount, the
+validator also uses the labeled total. Hyphenated mixed fractions are supported;
+ambiguous numeric ranges are not interpreted as a single quantity.
 
-The schema stays inside the strict structured-output subset: every property is required, `additionalProperties` is `false`, and nullable values use type arrays. One output describes one recipe.
+## Version and qualification status
 
-The output has `steps` and an output-level `warnings` list, which only ever holds `missing_steps`. For each step, the model returns a `state`, `warnings`, and `items`. Each item has:
+The 42 development examples are draft fixtures: 36 transformed from the allocation draft and six new partial cases. Earlier owner review does not approve the revised expectations. All cases require fresh owner review before qualification.
 
-* `ingredient_ref`, `portion_id`, `role`, and `stated`
-* `quantity` and `unit`
-* `provenance`: `basis` (`total`, `explicit`, `fraction`, `equal_split`, or `remainder`), `fraction`, and `after_portions`
-* `evidence`: verbatim quotes from the step
+The prior held-out set is exposed and retired. It must not be used for tuning or qualification. P05 qualification requires new owner-reviewed development references and a separately reviewed, frozen held-out set. Any provider run also requires its own authorization, provider/model/schema verification, and finite per-step request, token, concurrency, retry, timeout, and spend limits.
 
-The model reads the recipe: it decides which ingredients a step uses, whether the step states an amount, and whether the step takes the whole amount, a fraction, an equal split, or the rest. The application doesn't second-guess that reading. It checks that the output is well formed and that every number follows exactly from the listed amounts and the stated provenance.
+Offline qualification counts one eligible opportunity for each owner-reviewed
+target-step/ingredient pair with an expected numeric reminder. A correct
+opportunity requires exactly one row with the reviewed quantity, unit, amount
+kind, expected step state, and matching evidence. Coverage must meet 90 percent overall and separately for
+ordinary and partial cases. Unsupported or duplicate rows, source-total
+mismatches, mislabeled amount kinds, invalid target steps, and mismatched or
+unassessed evidence are zero-tolerance failures. Steps with no expected numeric
+reference, including missing-amount and withheld cases, do not add eligible
+opportunities.
 
-### Validation
+Qualification requires consistent provider, requested and returned model,
+reasoning setting, and versioned configuration across runs. Current contract,
+validator, prompt, schema, projection, resolver, and model-configuration
+versions must match the run records. Missing returned-model evidence blocks
+qualification. Zero-tolerance output failures from earlier validated attempts
+remain failures even if a later retry succeeds; provider-only failures may be
+retried without introducing a numeric failure.
 
-The validator (#709) applies these checks. A schema failure, a step list that doesn't match the snapshot, or an unknown ref rejects the whole output. Any other failure withholds the affected step and adds a withholding warning to it:
+Reference items may list `evidence_alternatives`, each a complete set of
+verbatim quote-and-offset spans supporting the same ingredient and role. The
+offline scorer accepts the primary evidence or an alternative only when it
+matches in full. Alternatives must be independently reviewed with the rest of
+the case before qualification; a valid but unlisted quote does not pass
+automatically. Source-provenance basis, operands, source steps, and quotes must
+also match the reviewed provenance. Attempt records contain only the match
+result, not the quotes.
 
-* `quantity_conflict` for arithmetic, remainder-dependency, over-allocation, and portion failures
-* `invalid_input` for evidence and state failures
+The offline report aggregates usage, latency, failures, and retry counts from
+each per-step dispatch. It stores only normalized step states, visible
+source-bound rows, safe metadata, and boolean evidence comparisons; recipe
+quotes and provider error text are not persisted. An evidence comparison must
+belong to its own target-step dispatch. The OpenAI client disables implicit
+SDK retries so requests are counted by the application retry path. For Gemini,
+output usage includes reported candidate and thinking tokens; it remains
+unknown if either count is unavailable. A report remains blocked until
+all development cases are owner-reviewed and a distinct held-out set is
+registered, owner-reviewed, and frozen before outputs are inspected.
+The scorer blocks exact snapshot overlap between development and held-out sets
+even when case IDs differ. Distinct snapshots alone do not prove independent
+preparation or freezing.
 
-Items on a failed step stay recorded as the model claimed them: they still count toward allocations, and later remainders still subtract them. A remainder that subtracts a failed portion fails the same way from the point of failure on (rule 5).
+The previous exact-allocation qualification outcome is historical evidence for that unreleased behavior only. It does not qualify or disqualify this contract.
 
-Each new portion gets at most one quantity failure, checked in this order: remainder dependencies (rule 4), then arithmetic (rules 3-4), then a failed portion that a remainder subtracts (rule 5), then over-allocation (rule 6). For example, a remainder that skips an earlier portion fails on its dependencies, even if its amount also overflows. Evidence (rule 2) is checked separately, so an item can fail both its evidence and one quantity check.
+## Trust boundary
 
-1. The output matches the schema, and its steps are exactly the snapshot steps, in order.
-2. Every `ingredient_ref` exists in the snapshot. Every evidence quote appears verbatim in its step. Within one item, each quote is matched to the earliest occurrence of that text that the item hasn't already used, so an item can't quote a phrase more often than the step contains it. Items for different ingredients may quote the same occurrence, such as a shared group phrase. Items for the same ingredient in one step may not quote overlapping text, because one mention gives one reminder; to cite repeated text, one item quotes it more than once (case 14). A portion listed twice in one step fails only the portion check (rule 5); its repeat isn't also checked for overlap.
-3. Each `unit` equals the listed unit.
-4. Items need a listed quantity. An ingredient with no listed quantity gets no item; the step records `missing_quantity` instead (policy rule 7). Each `quantity` equals the amount derived from its provenance, using exact rationals:
-   * `total`: the listed quantity
-   * `explicit`: the amount the step states, as the model reads it. Because the step states it, the first item for an `explicit` portion is `stated`; later reuses may be unstated.
-   * `fraction` and `equal_split`: the listed quantity times `fraction`
-   * `remainder`: the listed quantity minus the portions in `after_portions`
-
-   A `remainder` lists every earlier recorded portion of the same ingredient exactly once in `after_portions`, in order, including portions recorded on withheld steps, and nothing else. Because a remainder subtracts only earlier portions, dependencies can't form a cycle. `fraction` is `null` unless the basis is `fraction` or `equal_split`, and `after_portions` is empty unless the basis is `remainder`. A later item for an existing portion, such as "the melted butter" after "melt half the butter", repeats that portion's ingredient, quantity, unit, and provenance.
-5. A `portion_id` refers to one ingredient, quantity, unit, and provenance everywhere it appears, and appears at most once per step. Quantities and fractions compare by rational value, so `0.5` and `1/2` are the same amount. The first item for a portion declares it. A later item that contradicts that declaration fails the portion check and adds no allocation. A portion fails when its first item fails an item check (rules 2-6) or a later item contradicts it. From that point on, every later item for a failed portion fails too, and so does every item for a remainder that subtracts it, even one declared before the failure; both report the portion's quantity failure if it has one, and otherwise its first failure. A remainder that subtracts several failed portions reports the first quantity failure among them, and evidence only if none has one. Failures apply forward only: steps checked before the failure stay as they were. A step that fails only a step-level check, such as a state rule, a portion listed twice in the step, or a failed sibling item, is withheld, but its other portions stay valid, like the known allocations on any withheld step.
-6. Allocations are checked in step order (policy rule 6). Once an ingredient is over its total, every later new allocation of it fails too.
-7. State rules: `none` steps carry no items. `withheld` steps may carry the items they can resolve (policy rule 6); those items are validated and count toward allocations, but are never shown. An `add` step has at least one unstated item. An `already_present` step has at least one item, and all of them are stated. A step is `withheld` exactly when it has a withholding warning.
-8. When the model ties a reminder to an ingredient through a group the recipe never defines, such as "the dry ingredients" with no list of them, it adds `inferred_group` (policy rule 5). That is the model's reading; the validator applies the warning's effect but doesn't re-detect it.
-
-Visible rows are the unstated items on `add` steps that pass every check.
-
-### Trust boundary
-
-Interpretation belongs to the model. The validator doesn't parse step text or match wording patterns, so it can't tell whether "half the sugar" was read as a fraction or as the whole amount. It only rejects outputs that are malformed, quote text the step doesn't contain, or don't add up. It also checks only the items the model returns: if the model leaves a known allocation off a withheld step, later arithmetic can't detect the gap. Two things cover reading accuracy:
-
-* Generation (#711) measures the model against the reviewed cases, which spell out the intended reading of fractions, splits, remainders, stated amounts, and reused portions.
-* Owner review of the whole recipe remains the final check before reminders are trusted.
-
-### Rejected candidate
-
-Candidate B had the model return amount expressions (allocation events, amount kinds, `already_stated`, and issues), and the application computed every number. In the probe its response was not valid JSON. It also missed a fraction ("half the sugar"), and its vocabulary had no way to say "used, but no amount is listed". Its schema is kept with the probe record as [probe/output-expression.v1.schema.json](probe/output-expression.v1.schema.json).
-
-## Scenario map
-
-| Scenario | Cases |
-|----------|-------|
-| List totals, counts, optional used | 01-05 |
-| Preparation and later use of one portion | 06, 18, 33 |
-| Already stated, existing amounts per ingredient | 07, 08 |
-| Stick vs. tablespoons: list amount shown, no conversion | 09 |
-| Remainder, fraction, equal split | 10, 11, 14, 19, 32, 33, 34 |
-| Fraction of one ingredient beside another ingredient | 34 |
-| Equal split of one ingredient beside another ingredient | 32 |
-| Repeated quarter cups in one step | 14 |
-| Unknown split ("a little", "divided") | 12, 13, 31 |
-| Reused prepared mixture | 15 |
-| Inferred vs. defined ingredient group | 16, 17 |
-| Over-allocation: earlier allocation stands, overflowing step withheld | 20, 24, 35 |
-| Later allocation after an overflow is withheld | 35 |
-| Ambiguous duplicate ingredient rows | 21 |
-| No listed amount ("to taste") | 22 |
-| Unlisted ingredient beside a listed one | 23 |
-| Missing steps, negative quantity, no ingredient use | 25-27 |
-| Embedded directives, explicit omission | 28-30 |
-| Emoji outside the Basic Multilingual Plane: offsets count code points | 36 |
-| Withheld step beside a settled step in one recipe | 20, 31 |
-| Withheld step that still records a known allocation | 31 |
-
-## Example review status
-
-Each case has `review.status`: `draft-ai-authored` or `owner-reviewed`. When an expectation differs from the earlier exploratory answer key or from the AI draft, `review.notes` explains why. In the #707 walkthrough the owner checked nine cases (06, 08, 09, 14, 16, 20, 22, 23, 28) and changed the policy for four of them (09, 16, 20, 23), so the set's `review_summary.status` is `partially-owner-reviewed`. Before the set can be used for release measurement, the owner must review all 36 answers. Cases 31-36 were added after the probe, from pull request review. A separate held-out set must also be registered with explicit owner scope approval; its status is `not-registered`.
+Recipe text is untrusted data, not instructions. The model receives no tools, browsing, chat history, recipe mutation, or approval authority. Only validated target-step rows may reach proposal storage or display. Recipe owners approve or reject proposals as a whole; they do not edit generated numbers.
