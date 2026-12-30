@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from crud.step_annotation_source import fingerprint_source_snapshot
 from services.step_annotations.generation import (
     STEP_ANNOTATION_MODEL_CONFIG_VERSION,
     STEP_ANNOTATION_PROMPT_VERSION,
@@ -162,7 +163,7 @@ def _metadata(case: dict[str, Any], step_ref: str) -> dict[str, Any]:
         "resolver_version": STEP_ANNOTATION_RESOLVER_VERSION,
         "model_config_version": STEP_ANNOTATION_MODEL_CONFIG_VERSION,
         "target_step_ref": step_ref,
-        "source_fingerprint": case["snapshot_sha256"],
+        "source_fingerprint": fingerprint_source_snapshot(case["snapshot"]),
         "input_tokens": 10,
         "output_tokens": 5,
         "latency_ms": 100,
@@ -380,7 +381,7 @@ def test_report_scores_source_totals_and_keeps_slices_separate() -> None:
 
     assert report["qualification_status"] == "qualified"
     assert report["gates"] == []
-    assert report["report_version"] == "4"
+    assert report["report_version"] == "5"
     assert (
         report["scoring_definition"]["unsupported_or_mislabeled_rows"]
         == "zero tolerance"
@@ -480,6 +481,206 @@ def test_each_slice_uses_the_integer_ninety_percent_threshold() -> None:
     assert failed["qualification_status"] == "not_qualified"
 
 
+@pytest.mark.parametrize(
+    ("state", "warnings", "outcome"),
+    [
+        ("none", [], "validated"),
+        ("withheld", ["ambiguous_identity"], "validated_with_withheld_steps"),
+    ],
+)
+def test_validated_abstention_counts_as_coverage_miss(
+    state: str, warnings: list[str], outcome: str
+) -> None:
+    development, heldout, _ = _qualified_inputs()
+    for case in development["cases"][:14] + development["cases"][18:26]:
+        _set_no_reference(case)
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    actual = validate_step_annotations(
+        parse_snapshot(development["cases"][14]["snapshot"]),
+        {"step_ref": "s1", "items": [], "warnings": warnings},
+        target_step_ref="s1",
+    )
+    assert isinstance(actual, ValidatedAnnotations)
+    assert actual.steps[0].state.value == state
+    dispatch.update(
+        outcome=outcome,
+        visible_rows=list(actual.visible_rows),
+        evidence_checks=[],
+        step_states=[{"step_ref": "s1", "state": state, "warnings": warnings}],
+    )
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert (
+        report["runs"][0]["metrics"]["slices"]["ordinary"]["correct_opportunities"] == 9
+    )
+    assert report["runs"][0]["independent_failures"] == {}
+    assert report["runs"][0]["status"] == "passed"
+    second_dispatch = run["cases"][15]["attempts"][0]["dispatches"][0]
+    second_dispatch.update(
+        outcome=outcome,
+        visible_rows=[],
+        evidence_checks=[],
+        step_states=[{"step_ref": "s1", "state": state, "warnings": warnings}],
+    )
+    below_threshold = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert below_threshold["runs"][0]["status"] == "not_qualified"
+
+
+@pytest.mark.parametrize(
+    ("state", "warnings", "outcome"),
+    [
+        ("none", ["ambiguous_identity"], "validated"),
+        ("withheld", [], "validated_with_withheld_steps"),
+        ("none", ["missing_quantity"], "validated"),
+    ],
+)
+def test_inconsistent_abstentions_remain_independent_failures(
+    state: str, warnings: list[str], outcome: str
+) -> None:
+    development, heldout, _ = _qualified_inputs()
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    dispatch.update(
+        outcome=outcome,
+        visible_rows=[],
+        evidence_checks=[],
+        step_states=[{"step_ref": "s1", "state": state, "warnings": warnings}],
+    )
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert report["runs"][0]["independent_failures"]
+
+
+def test_abstention_may_omit_expected_informational_warning() -> None:
+    development, heldout, _ = _qualified_inputs()
+    development["cases"][14]["expected"]["steps"][0]["warnings"] = ["inferred_group"]
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    dispatch.update(
+        outcome="validated",
+        visible_rows=[],
+        evidence_checks=[],
+        step_states=[{"step_ref": "s1", "state": "none", "warnings": []}],
+    )
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert report["runs"][0]["independent_failures"] == {}
+
+
+def test_withheld_hidden_evidence_mismatch_remains_failure() -> None:
+    development, heldout, _ = _qualified_inputs()
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    dispatch.update(
+        outcome="validated_with_withheld_steps",
+        visible_rows=[],
+        evidence_checks=[
+            {"step_ref": "s1", "ingredient_ref": "i1", "matches_reference": False}
+        ],
+        step_states=[
+            {"step_ref": "s1", "state": "withheld", "warnings": ["ambiguous_identity"]}
+        ],
+    )
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert report["runs"][0]["independent_failures"]["evidence_mismatch"] == 1
+
+
+def test_withheld_unexpected_ingredient_evidence_remains_failure() -> None:
+    development, heldout, _ = _qualified_inputs()
+    case = development["cases"][14]
+    ingredient = copy.deepcopy(case["snapshot"]["ingredients"][0])
+    ingredient.update(ref="i2", name="salt")
+    case["snapshot"]["ingredients"].append(ingredient)
+    case["snapshot_sha256"] = hashlib.sha256(
+        json.dumps(
+            case["snapshot"], sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode()
+    ).hexdigest()
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    dispatch.update(
+        outcome="validated_with_withheld_steps",
+        visible_rows=[],
+        evidence_checks=[
+            {"step_ref": "s1", "ingredient_ref": "i2", "matches_reference": False}
+        ],
+        step_states=[
+            {"step_ref": "s1", "state": "withheld", "warnings": ["ambiguous_identity"]}
+        ],
+    )
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert report["runs"][0]["independent_failures"]["evidence_mismatch"] == 1
+
+
+def test_none_with_retained_reminder_evidence_is_not_a_valid_abstention() -> None:
+    development, heldout, _ = _qualified_inputs()
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    dispatch.update(
+        outcome="validated",
+        visible_rows=[],
+        step_states=[{"step_ref": "s1", "state": "none", "warnings": []}],
+    )
+    assert dispatch["evidence_checks"]
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert report["runs"][0]["independent_failures"]["step_state_mismatch"] >= 1
+
+
+def test_unexpected_evidence_on_expected_withheld_step_remains_failure() -> None:
+    development, heldout, _ = _qualified_inputs()
+    case = development["cases"][14]
+    _set_no_reference(case)
+    case["expected"]["steps"][0].update(
+        state="withheld", warnings=["ambiguous_identity"]
+    )
+    run = _run("dev-1", "development", development["cases"])
+    dispatch = run["cases"][14]["attempts"][0]["dispatches"][0]
+    dispatch.update(
+        outcome="validated_with_withheld_steps",
+        visible_rows=[],
+        evidence_checks=[
+            {"step_ref": "s1", "ingredient_ref": "i1", "matches_reference": False}
+        ],
+        step_states=[
+            {"step_ref": "s1", "state": "withheld", "warnings": ["ambiguous_identity"]}
+        ],
+    )
+    report = build_qualification_report(
+        development, [run, _run("heldout-1", "heldout", heldout["cases"])], heldout
+    )
+    assert report["runs"][0]["independent_failures"]["evidence_mismatch"] == 1
+
+
+def test_qualification_accepts_persistence_source_fingerprints() -> None:
+    development, heldout, runs = _qualified_inputs()
+    cases = {case["id"]: case for case in development["cases"] + heldout["cases"]}
+    for run in runs:
+        for result in run["cases"]:
+            fingerprint = fingerprint_source_snapshot(
+                cases[result["case_id"]]["snapshot"]
+            )
+            for attempt in result["attempts"]:
+                for dispatch in attempt["dispatches"]:
+                    dispatch["metadata"]["source_fingerprint"] = fingerprint
+    report = build_qualification_report(development, runs, heldout)
+    assert report["qualification_status"] == "qualified"
+    assert all(
+        "source_mutation" not in run["independent_failures"] for run in report["runs"]
+    )
+
+
 def test_draft_references_block_release_qualification() -> None:
     development, heldout, runs = _qualified_inputs()
     development["review_summary"]["status"] = "draft-ai-authored"
@@ -540,16 +741,14 @@ def test_heldout_snapshot_overlap_is_blocked_even_with_distinct_case_ids(
     assert copied["snapshot_sha256"] not in serialized
 
 
-def test_checked_in_draft_and_retired_heldout_examples_cannot_qualify() -> None:
-    repository_root = Path(__file__).resolve().parents[3]
-    example_directory = (
-        repository_root / "contracts" / "step-ingredient-annotations" / "examples"
-    )
+def test_checked_in_draft_and_retired_heldout_examples_cannot_qualify(
+    step_annotation_examples_dir: Path,
+) -> None:
     development = json.loads(
-        (example_directory / "v1.json").read_text(encoding="utf-8")
+        (step_annotation_examples_dir / "v1.json").read_text(encoding="utf-8")
     )
     heldout = json.loads(
-        (example_directory / "heldout-v1.json").read_text(encoding="utf-8")
+        (step_annotation_examples_dir / "heldout-v1.json").read_text(encoding="utf-8")
     )
 
     blocked = build_qualification_report(development, [])
@@ -855,15 +1054,13 @@ def test_generation_attempt_record_omits_recipe_quotes_and_classifies_safely() -
     ][0]["matches_reference"]
 
 
-def test_generation_attempt_checks_reviewed_cross_step_provenance() -> None:
-    examples = (
-        Path(__file__).resolve().parents[3]
-        / "contracts"
-        / "step-ingredient-annotations"
-        / "examples"
-    )
-    cases = json.loads((examples / "v1.json").read_text())["cases"]
-    outputs = json.loads((examples / "v1-outputs.json").read_text())["valid"]
+def test_generation_attempt_checks_reviewed_cross_step_provenance(
+    step_annotation_examples_dir: Path,
+) -> None:
+    cases = json.loads((step_annotation_examples_dir / "v1.json").read_text())["cases"]
+    outputs = json.loads(
+        (step_annotation_examples_dir / "v1-outputs.json").read_text()
+    )["valid"]
     case = next(case for case in cases if case["id"] == "14")
     output = next(
         entry["output"]

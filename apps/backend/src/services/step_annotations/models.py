@@ -14,7 +14,7 @@ from .schema import SNAPSHOT_SCHEMA, schema_errors
 
 CONTRACT_VERSION = "1.0.0"
 # Bump when validator behavior changes without a contract change.
-VALIDATOR_VERSION = "3.0.3"
+VALIDATOR_VERSION = "3.0.4"
 
 
 class StepState(StrEnum):

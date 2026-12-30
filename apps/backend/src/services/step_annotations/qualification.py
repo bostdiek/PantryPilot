@@ -14,6 +14,7 @@ from math import ceil
 from pathlib import Path
 from typing import Any
 
+from crud.step_annotation_source import fingerprint_source_snapshot
 from services.step_annotations.generation import (
     STEP_ANNOTATION_MODEL_CONFIG_VERSION,
     STEP_ANNOTATION_PROMPT_VERSION,
@@ -26,6 +27,7 @@ from services.step_annotations.generation import (
 from services.step_annotations.models import (
     CONTRACT_VERSION,
     VALIDATOR_VERSION,
+    WITHHOLDING_WARNINGS,
     AmountProvenance,
     ReferenceType,
     RejectedOutput,
@@ -357,7 +359,7 @@ def build_qualification_report(
         for partition in {"development", "heldout"} - reported_partitions
     )
     return {
-        "report_version": "4",
+        "report_version": "5",
         "execution_mode": "offline_report",
         "qualification_status": _qualification_status(gates, run_reports),
         "gates": gates,
@@ -987,8 +989,8 @@ def _attempt_statistics(
                     failures["provider_metadata_mismatch"] += 1
                 if metadata["requested_model"] != requested_model:
                     failures["requested_model_mismatch"] += 1
-                if metadata["source_fingerprint"] != reference_cases[case_id].get(
-                    "snapshot_sha256"
+                if metadata["source_fingerprint"] != fingerprint_source_snapshot(
+                    reference_cases[case_id]["snapshot"]
                 ):
                     failures["source_mutation"] += 1
                 classification = metadata.get("error_classification")
@@ -1447,18 +1449,47 @@ def _step_state_failures(
         actual_state = (
             dispatch["step_states"][0]["state"] if dispatch["step_states"] else None
         )
-        skipped_empty = dispatch["outcome"] == "skipped_empty"
-        if actual_state != expected_state and not (
-            skipped_empty
-            and expected_state == StepState.NONE.value
-            and not expected_steps[step_ref]["warnings"]
-        ):
-            failures["step_state_mismatch"] += 1
         actual_warnings = (
             dispatch["step_states"][0]["warnings"] if dispatch["step_states"] else []
         )
-        if not skipped_empty and sorted(actual_warnings) != sorted(
-            expected_steps[step_ref]["warnings"]
+        withholding = WITHHOLDING_WARNINGS.intersection(actual_warnings)
+        skipped_empty = dispatch["outcome"] == "skipped_empty"
+        safe_abstention = (
+            expected_state == StepState.REFERENCED.value
+            and dispatch["outcome"] in _VALIDATED_OUTCOMES
+            and (
+                actual_state == StepState.NONE.value
+                and dispatch["outcome"] == "validated"
+                and not withholding
+                and not dispatch["evidence_checks"]
+                or actual_state == StepState.WITHHELD.value
+                and dispatch["outcome"] == "validated_with_withheld_steps"
+                and bool(withholding)
+            )
+            and not dispatch["visible_rows"]
+            and not (
+                Counter(
+                    warning
+                    for warning in actual_warnings
+                    if warning not in WITHHOLDING_WARNINGS
+                )
+                - Counter(expected_steps[step_ref]["warnings"])
+            )
+        )
+        if (
+            actual_state != expected_state
+            and not safe_abstention
+            and not (
+                skipped_empty
+                and expected_state == StepState.NONE.value
+                and not expected_steps[step_ref]["warnings"]
+            )
+        ):
+            failures["step_state_mismatch"] += 1
+        if (
+            not skipped_empty
+            and not safe_abstention
+            and sorted(actual_warnings) != sorted(expected_steps[step_ref]["warnings"])
         ):
             failures["warning_mismatch"] += 1
         expected_empty = not snapshot_steps[step_ref]["text"].strip()

@@ -38,16 +38,20 @@ _NUMBER = re.compile(
     r"(\d+)?[\s-]*([¼½¾⅓⅔⅛⅜⅝⅞])|"
     r"(\d+(?:/\d+|\.\d+)?))(?![\w./-])"
 )
-_NUMBER_RANGE = re.compile(
-    r"\b\d+(?:/\d+|\.\d+)?(?:\s+(?:to|or)\s+|\s*[–—]\s*|\s+-\s+)"
-    r"\d+|\b\d+(?:\.\d+)?-\d+(?![\d/])",
-    re.IGNORECASE,
-)
 _WRITTEN_AMOUNT = (
     r"(?<!\w)(?:(?:one|two|three|four|five|six)\s+and\s+a\s+"
-    r"(?:half|third|quarter)|(?:one|two|three|four|five|six)\s+"
+    r"(?:half|third|quarter)|(?:one|two|three|four|five|six)[\s-]+"
     r"(?:halves|thirds|quarters|half|third|quarter)|"
     r"(?:a\s+)?(?:half|third|quarter))(?!\w)"
+)
+_RANGE_AMOUNT = (
+    r"(?:\d+(?:\s+|-)\d+/\d+|(?:\d+[\s-]*)?[¼½¾⅓⅔⅛⅜⅝⅞]|"
+    r"\d+/\d+|\d+(?:\.\d+)?|\.\d+|"
+    r"(?:(?:one|two|three|four|five|six)\s+and\s+a\s+(?:half|third|quarter)|"
+    r"(?:one|two|three|four|five|six)[\s-]+"
+    r"(?:halves|thirds|quarters|eighths|half|third|quarter|eighth)|"
+    r"(?:(?:a|an)\s+)?(?:half|third|quarter|eighth)|"
+    r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|all)(?!\w))"
 )
 _WORDS = {
     "all": Fraction(1),
@@ -198,7 +202,9 @@ def _source_amount(
         if source["fraction"] is not None:
             return _rejection(RejectionCode.AMOUNT, path)
         numbers = _numbers_in_quote(source["quote"])
-        if not numbers or _NUMBER_RANGE.search(source["quote"]):
+        if not numbers or (
+            amount not in numbers and _range_matches(source["quote"], ingredient.unit)
+        ):
             return _rejection(RejectionCode.AMOUNT, path, "source_incomplete")
         if amount not in numbers:
             return _rejection(RejectionCode.AMOUNT, path)
@@ -296,11 +302,11 @@ def _validate_total(
 def _literal_amount_pattern(ingredient: SnapshotIngredient) -> re.Pattern[str] | None:
     if not ingredient.name:
         return None
-    unit = rf"{re.escape(ingredient.unit)}s?\s+" if ingredient.unit else ""
+    unit = rf"{_unit_pattern(ingredient.unit)}\s+" if ingredient.unit else ""
     return re.compile(
         rf"(?P<amount>{_NUMBER.pattern}|{_WRITTEN_AMOUNT})\s+"
         rf"{unit}"
-        rf"(?:of\s+(?:the\s+)?)?{re.escape(ingredient.name)}(?!\w)",
+        rf"(?:of\s+(?:the\s+)?)?{re.escape(ingredient.name)}(?!\w|-(?![-\s]))",
         flags=re.IGNORECASE,
     )
 
@@ -342,6 +348,109 @@ def _omitted_literal_amount(
             if span_index is None or span_index in used_spans:
                 return True
             used_spans.add(span_index)
+    return False
+
+
+def _unit_pattern(unit: str) -> str:
+    singular = unit[:-1] if unit.endswith("s") and not unit.endswith("ss") else unit
+    return rf"{re.escape(singular)}s?"
+
+
+def _range_pattern(unit: str | None) -> re.Pattern[str]:
+    unit_pattern = _unit_pattern(unit) if unit else ""
+    separator = r"(?:\s+(?:to|or|through)\s+|\s*[–—−-]\s*)"
+    return re.compile(
+        rf"(?<![\w./])(?P<range>"
+        rf"(?:between\s+{_RANGE_AMOUNT}(?:\s+{unit_pattern})?\s+and\s+"
+        rf"|{_RANGE_AMOUNT}(?:\s+{unit_pattern})?{separator})"
+        rf"(?:(?:about|approximately|roughly)\s+)?{_RANGE_AMOUNT})"
+        rf"(?![\d/]|[.]\d)",
+        re.IGNORECASE,
+    )
+
+
+def _range_matches(text: str, unit: str | None) -> list[re.Match[str]]:
+    return [
+        match
+        for match in _range_pattern(unit).finditer(text)
+        if not re.fullmatch(
+            r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)-"
+            r"(?:\d+/\d+|[¼½¾⅓⅔⅛⅜⅝⅞]|half|third|quarter|eighth|eighths)",
+            match.group("range"),
+            re.IGNORECASE,
+        )
+        and not re.fullmatch(r"all\s+to\s+one", match.group("range"), re.IGNORECASE)
+        and not (
+            re.fullmatch(
+                r"(?:half|a half|one half)\s+to\s+(?:one|1)",
+                match.group("range"),
+                re.IGNORECASE,
+            )
+            and re.match(
+                r"\s+(?:bowl|pan|dish|plate|container)\b",
+                text[match.end() :],
+                re.IGNORECASE,
+            )
+        )
+    ]
+
+
+def _uncertain_amount_in_steps(
+    provenance: Mapping[str, Any],
+    ingredient: SnapshotIngredient,
+    source_steps: Mapping[str, str],
+    target_index: int,
+) -> bool:
+    cited_refs = {
+        entry["step_ref"]
+        for entry in provenance["source_amounts"] + provenance["basis_evidence"]
+    }
+    units = (
+        r"(?:teaspoons?|tablespoons?|cups?|ounces?|pounds?|"
+        r"tsp|tbsp|oz|lbs?|grams?|g|kg|milliliters?|ml|liters?|l)"
+    )
+    initial = (
+        rf"(?<![\w./])(?:{_RANGE_AMOUNT}|an?)\s+"
+        rf"(?:(?:heaped|heaping|level|rounded|scant)\s+)?{units}"
+    )
+    separator = r"(?:\s+(?:to|through)\s+|\s*[–—−]\s*|\s*(?<!\d)-\s*)"
+    endpoint = (
+        rf"(?:(?:about|approximately|roughly)\s+)?{_RANGE_AMOUNT}\s*{units}(?!\w)"
+    )
+    ingredient_name = rf"(?:of\s+(?:the\s+)?)?{re.escape(ingredient.name)}(?![\w-])"
+    expanded_range = re.compile(
+        rf"{initial}(?:\s+\([^)]{{1,40}}\))?{separator}{endpoint}|"
+        rf"{initial}\s+{ingredient_name}{separator}{endpoint}"
+        rf"(?:\s+{ingredient_name}|(?=\s*[.,;:!?]|$))|"
+        rf"\bhalf\s+(?:a\s+)?{units}\s+to\s+(?:a|one)\s+{units}\b",
+        re.IGNORECASE,
+    )
+    between_range = re.compile(
+        rf"\bbetween\s+(?:{_RANGE_AMOUNT}|an?)\b[^.!?;]{{0,50}}?"
+        rf"\band\s+(?:{_RANGE_AMOUNT}|an?)\b",
+        re.IGNORECASE,
+    )
+    for ref, text in source_steps.items():
+        index = int(ref[1:])
+        if (
+            index != target_index
+            and ref not in cited_refs
+            and not (provenance["basis"] == "remainder" and index < target_index)
+        ):
+            continue
+        if (
+            re.search(
+                r"\b(?:or|alternatively|alternative|instead of|"
+                r"up to|at most|at least|no more than)\b",
+                text,
+                re.IGNORECASE,
+            )
+            or between_range.search(text)
+            or _range_matches(text, None)
+            or _range_matches(text, ingredient.unit)
+            or expanded_range.search(text)
+        ):
+            return True
     return False
 
 
@@ -457,7 +566,9 @@ def _validate_provenance(
     expected = _derive_step_amount(provenance, ingredient, target_step_ref, path)
     if isinstance(expected, RejectedOutput):
         return expected
-    if _omitted_literal_amount(provenance, ingredient, source_steps, target_index):
+    if _uncertain_amount_in_steps(
+        provenance, ingredient, source_steps, target_index
+    ) or _omitted_literal_amount(provenance, ingredient, source_steps, target_index):
         return _rejection(RejectionCode.AMOUNT, source_path, "source_incomplete")
     return _validate_derived_amount(
         amount, expected, ingredient, source_steps, target_index, basis, path
@@ -552,6 +663,8 @@ def _validate_target_and_items(
             ingredient = ingredients[item["ingredient_ref"]]
             if ingredient.quantity_text is None:
                 return rejection
+            if ingredient.quantity is None or ingredient.quantity < 0:
+                return _rejection(RejectionCode.AMOUNT, f"$.items[{index}].quantity")
             item["quantity"] = ingredient.quantity_text
             item["reference_type"] = ReferenceType.RECIPE_TOTAL.value
             item["provenance"] = {

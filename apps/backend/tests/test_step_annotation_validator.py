@@ -2,6 +2,7 @@
 
 import copy
 import json
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -19,16 +20,17 @@ from services.step_annotations import (
 )
 
 
-_CONTRACT_DIR = (
-    Path(__file__).resolve().parents[3] / "contracts" / "step-ingredient-annotations"
-)
-_EXAMPLES = json.loads(
-    (_CONTRACT_DIR / "examples" / "v1.json").read_text(encoding="utf-8")
-)
-_OUTPUTS = json.loads(
-    (_CONTRACT_DIR / "examples" / "v1-outputs.json").read_text(encoding="utf-8")
-)
-_CASES = {case["id"]: case for case in _EXAMPLES["cases"]}
+@pytest.fixture(scope="module")
+def contract_examples(
+    step_annotation_examples_dir: Path,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    examples = json.loads(
+        (step_annotation_examples_dir / "v1.json").read_text(encoding="utf-8")
+    )
+    outputs = json.loads(
+        (step_annotation_examples_dir / "v1-outputs.json").read_text(encoding="utf-8")
+    )
+    return {case["id"]: case for case in examples["cases"]}, outputs
 
 
 def _snapshot(*texts: str, quantity: str | None = "1") -> Snapshot:
@@ -92,9 +94,12 @@ def _validated(outcome: object) -> ValidatedAnnotations:
     return outcome
 
 
-def test_fixture_outputs_validate_per_target_step() -> None:
-    for entry in _OUTPUTS["valid"]:
-        case = _CASES[entry["case"]]
+def test_fixture_outputs_validate_per_target_step(
+    contract_examples: tuple[dict[str, Any], dict[str, Any]],
+) -> None:
+    cases, outputs = contract_examples
+    for entry in outputs["valid"]:
+        case = cases[entry["case"]]
         result = validate_step_annotations(
             parse_snapshot(case["snapshot"]),
             entry["output"],
@@ -104,10 +109,12 @@ def test_fixture_outputs_validate_per_target_step() -> None:
         assert result.target_step_ref == entry["step_ref"]
 
 
-def _fixture_output(case_id: str, step_ref: str) -> dict[str, Any]:
+def _fixture_output(
+    outputs: dict[str, Any], case_id: str, step_ref: str
+) -> dict[str, Any]:
     entry = next(
         entry
-        for entry in _OUTPUTS["valid"]
+        for entry in outputs["valid"]
         if entry["case"] == case_id and entry["step_ref"] == step_ref
     )
     return copy.deepcopy(entry["output"])
@@ -125,12 +132,18 @@ def _fixture_output(case_id: str, step_ref: str) -> dict[str, Any]:
     ],
 )
 def test_determined_amounts_use_source_bound_arithmetic(
-    case_id: str, step_ref: str, quantity: str
+    case_id: str,
+    step_ref: str,
+    quantity: str,
+    contract_examples: tuple[dict[str, Any], dict[str, Any]],
 ) -> None:
-    snapshot = parse_snapshot(_CASES[case_id]["snapshot"])
+    cases, outputs = contract_examples
+    snapshot = parse_snapshot(cases[case_id]["snapshot"])
     result = _validated(
         validate_step_annotations(
-            snapshot, _fixture_output(case_id, step_ref), target_step_ref=step_ref
+            snapshot,
+            _fixture_output(outputs, case_id, step_ref),
+            target_step_ref=step_ref,
         )
     )
     assert result.visible_rows[0].quantity == quantity
@@ -149,9 +162,12 @@ def test_determined_amounts_use_source_bound_arithmetic(
     ],
 )
 def test_invalid_remainder_provenance_is_rejected(
-    mutation: str, code: RejectionCode
+    mutation: str,
+    code: RejectionCode,
+    contract_examples: tuple[dict[str, Any], dict[str, Any]],
 ) -> None:
-    output = _fixture_output("14", "s2")
+    cases, outputs = contract_examples
+    output = _fixture_output(outputs, "14", "s2")
     item = output["items"][0]
     sources = item["provenance"]["source_amounts"]
     if mutation == "missing_occurrence":
@@ -167,17 +183,20 @@ def test_invalid_remainder_provenance_is_rejected(
     else:
         item["reference_type"] = "recipe_total_reference"
     result = validate_step_annotations(
-        parse_snapshot(_CASES["14"]["snapshot"]), output, target_step_ref="s2"
+        parse_snapshot(cases["14"]["snapshot"]), output, target_step_ref="s2"
     )
     assert isinstance(result, RejectedOutput)
     assert result.reasons[0].code is code
 
 
-def test_remainder_retains_distinct_source_evidence_without_logging_quotes() -> None:
-    snapshot = parse_snapshot(_CASES["14"]["snapshot"])
+def test_remainder_retains_distinct_source_evidence_without_logging_quotes(
+    contract_examples: tuple[dict[str, Any], dict[str, Any]],
+) -> None:
+    cases, outputs = contract_examples
+    snapshot = parse_snapshot(cases["14"]["snapshot"])
     result = _validated(
         validate_step_annotations(
-            snapshot, _fixture_output("14", "s2"), target_step_ref="s2"
+            snapshot, _fixture_output(outputs, "14", "s2"), target_step_ref="s2"
         )
     )
     provenance = result.steps[0].reminders[0].provenance
@@ -442,12 +461,15 @@ def test_reusing_prepared_ingredient_does_not_invent_an_additional_source() -> N
     assert result.visible_rows[0].reference_type.value == "step_amount"
 
 
-def test_equal_split_requires_source_supported_fraction() -> None:
-    output = _fixture_output("19", "s2")
+def test_equal_split_requires_source_supported_fraction(
+    contract_examples: tuple[dict[str, Any], dict[str, Any]],
+) -> None:
+    cases, outputs = contract_examples
+    output = _fixture_output(outputs, "19", "s2")
     output["items"][0]["provenance"]["fraction"] = "1/3"
     output["items"][0]["quantity"] = "1/3"
     result = validate_step_annotations(
-        parse_snapshot(_CASES["19"]["snapshot"]), output, target_step_ref="s2"
+        parse_snapshot(cases["19"]["snapshot"]), output, target_step_ref="s2"
     )
     assert isinstance(result, RejectedOutput)
     assert result.reasons[0].code is RejectionCode.AMOUNT
@@ -595,6 +617,571 @@ def test_ambiguous_ranges_use_total_instead_of_one_endpoint(phrase: str) -> None
         )
     )
     assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+@pytest.mark.parametrize("basis", ["explicit", "remainder"])
+@pytest.mark.parametrize(
+    ("phrase", "quote", "amount"),
+    [
+        ("1 to 2 cup sugar", "2 cup sugar", "2"),
+        ("1/4-1/2 cup sugar", "1/2 cup sugar", "1/2"),
+        ("¼ to ½ cup sugar", "½ cup sugar", "1/2"),
+        ("half to three quarters cup sugar", "three quarters cup sugar", "3/4"),
+        ("1 cup to 2 cups sugar", "2 cups sugar", "2"),
+        ("between 1 and 2 cups sugar", "2 cups sugar", "2"),
+        ("1 through 2 cups sugar", "2 cups sugar", "2"),
+        ("1−2 cups sugar", "2 cups sugar", "2"),
+        ("one-half to 1 cup sugar", "1 cup sugar", "1"),
+        ("two-thirds to 1 cup sugar", "1 cup sugar", "1"),
+    ],
+)
+def test_range_endpoint_in_narrow_quote_uses_total(
+    basis: str, phrase: str, quote: str, amount: str
+) -> None:
+    source = f"Add {phrase}."
+    is_remainder = basis == "remainder"
+    target_ref = "s2" if is_remainder else "s1"
+    item = _item(
+        quantity=str(Fraction(3) - Fraction(amount)) if is_remainder else amount,
+        reference_type="step_amount",
+        quote="remaining sugar" if is_remainder else "sugar",
+    )
+    item["provenance"].update(
+        basis=basis,
+        basis_evidence=(
+            [{"step_ref": "s2", "quote": "remaining sugar"}] if is_remainder else []
+        ),
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": amount,
+                "fraction": None,
+                "quote": quote,
+            }
+        ],
+    )
+    steps = (source, "Add remaining sugar.") if is_remainder else (source,)
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(*steps, quantity="3"),
+            _output(target_ref, item),
+            target_step_ref=target_ref,
+        )
+    )
+    assert result.visible_rows[0].quantity == "3"
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+    assert result.steps[0].reminders[0].fallback_reason == "source_incomplete"
+
+
+def test_range_in_omitted_prior_step_makes_remainder_incomplete() -> None:
+    item = _item(quantity="2", reference_type="step_amount", quote="remaining sugar")
+    item["provenance"].update(
+        basis="remainder",
+        basis_evidence=[{"step_ref": "s3", "quote": "remaining sugar"}],
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": "1 cup sugar",
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(
+                "Add 1 cup sugar.",
+                "Add 1-2 cup sugar.",
+                "Add remaining sugar.",
+                quantity="3",
+            ),
+            _output("s3", item),
+            target_step_ref="s3",
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_punctuation_does_not_hide_omitted_prior_amount() -> None:
+    item = _item(quantity="3", reference_type="step_amount", quote="remaining sugar")
+    item["provenance"].update(
+        basis="remainder",
+        basis_evidence=[{"step_ref": "s3", "quote": "remaining sugar"}],
+        source_amounts=[
+            {
+                "step_ref": "s2",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": "1 cup sugar",
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(
+                "Add 2 cups sugar- mix well.",
+                "Add 1 cup sugar.",
+                "Add remaining sugar.",
+                quantity="4",
+            ),
+            _output("s3", item),
+            target_step_ref="s3",
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_fraction_range_uses_total_instead_of_one_endpoint() -> None:
+    item = _item(quantity="2", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="fraction",
+        fraction="1/2",
+        basis_evidence=[{"step_ref": "s1", "quote": "1/2 of the sugar"}],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot("Add 1/4 to 1/2 of the sugar.", quantity="4"),
+            _output("s1", item),
+            target_step_ref="s1",
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+@pytest.mark.parametrize(
+    ("source", "quote", "basis", "fraction"),
+    [
+        ("Use 1/4 to 1/2 of the sugar per layer.", "1/2", "fraction", "1/2"),
+        (
+            "Divide sugar equally among 2 to 4 bowls.",
+            "equally among 2 to 4",
+            "equal_split",
+            "1/4",
+        ),
+        (
+            "Divide sugar equally among 2 to 4.",
+            "equally among 2 to 4",
+            "equal_split",
+            "1/4",
+        ),
+        (
+            "Divide sugar equally, using 1/4 to 1/2 per bowl.",
+            "equally, using 1/4 to 1/2",
+            "equal_split",
+            "1/2",
+        ),
+        (
+            "Use sugar, using two-thirds to three-quarters of it.",
+            "two-thirds to three-quarters",
+            "fraction",
+            "2/3",
+        ),
+        (
+            "Use half to an eighth of the sugar.",
+            "half",
+            "fraction",
+            "1/2",
+        ),
+    ],
+)
+def test_prior_fraction_evidence_in_range_uses_total(
+    source: str, quote: str, basis: str, fraction: str
+) -> None:
+    item = _item(
+        quantity=str(Fraction(4) * Fraction(fraction)),
+        reference_type="step_amount",
+        quote="sugar",
+    )
+    item["provenance"].update(
+        basis=basis,
+        fraction=fraction,
+        basis_evidence=[{"step_ref": "s1", "quote": quote}],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, "Add the sugar.", quantity="4"),
+            _output("s2", item),
+            target_step_ref="s2",
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_hyphenated_written_fraction_is_not_a_range() -> None:
+    phrase = "one-half cup sugar"
+    item = _item(quantity="1/2", reference_type="step_amount", quote=phrase)
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1/2",
+                "fraction": None,
+                "quote": phrase,
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(f"Add {phrase}.", quantity="4"),
+            _output("s1", item),
+            target_step_ref="s1",
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "step_amount"
+
+
+def test_unrelated_ingredient_range_uses_total() -> None:
+    source = "Add 1 to 2 cup flour and 1 cup sugar."
+    item = _item(quantity="1", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": source,
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="3"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].quantity == "3"
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_unrelated_time_range_uses_total() -> None:
+    source = "Add half of the sugar and beat for 2 to 3 minutes."
+    item = _item(quantity="2", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="fraction",
+        fraction="1/2",
+        basis_evidence=[{"step_ref": "s1", "quote": source}],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_ambiguous_broad_quote_uses_total() -> None:
+    source = "Divide sugar equally among 2 to 4 bowls and chill for 4 minutes."
+    item = _item(quantity="1", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="equal_split",
+        fraction="1/4",
+        basis_evidence=[{"step_ref": "s1", "quote": source}],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_step_level_fallback_without_total_rejects_whole_step() -> None:
+    source = "Add 1 cup sugar and salt; stir or whisk."
+    snapshot = parse_snapshot(
+        {
+            "servings": None,
+            "ingredients": [
+                {
+                    "ref": ref,
+                    "name": name,
+                    "quantity": quantity,
+                    "unit": unit,
+                    "prep": None,
+                    "optional": False,
+                    "note": None,
+                }
+                for ref, name, quantity, unit in [
+                    ("i1", "sugar", None, "cup"),
+                    ("i2", "salt", "1", None),
+                ]
+            ],
+            "steps": [{"ref": "s1", "text": source}],
+        }
+    )
+    item = _item(quantity="1", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": "1 cup sugar",
+            }
+        ],
+    )
+    result = validate_step_annotations(
+        snapshot,
+        _output("s1", item, _item(ingredient_ref="i2", unit=None, quote="salt")),
+        target_step_ref="s1",
+    )
+    assert isinstance(result, RejectedOutput)
+    assert result.reasons[0].kind == "source_incomplete"
+
+
+def test_alternative_explicit_amounts_are_not_summed() -> None:
+    source = "Add 1 cup sugar or 2 cups sugar."
+    item = _item(quantity="3", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": amount,
+                "fraction": None,
+                "quote": quote,
+            }
+            for amount, quote in [("1", "1 cup sugar"), ("2", "2 cups sugar")]
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_unrelated_or_uses_total() -> None:
+    source = "Add 1 cup sugar. Stir or whisk, then add 2 cups sugar."
+    item = _item(quantity="3", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": amount,
+                "fraction": None,
+                "quote": quote,
+            }
+            for amount, quote in [("1", "1 cup sugar"), ("2", "2 cups sugar")]
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_broad_quote_with_compact_range_uses_total() -> None:
+    source = "Add 1-2 cup sugar and 1 teaspoon salt."
+    item = _item(quantity="2", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "2",
+                "fraction": None,
+                "quote": source,
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+@pytest.mark.parametrize(
+    ("source", "quote", "amount"),
+    [
+        ("Add 1 cup sugar or 2 cups.", "1 cup sugar", "1"),
+        ("Add 1 cup sugar to 2 cups.", "1 cup sugar", "1"),
+        ("Add 2 tablespoons to 1/4 cup sugar.", "1/4 cup sugar", "1/4"),
+        ("Add a cup to 2 cups sugar.", "2 cups sugar", "2"),
+        ("Add 1 or 2 heaped cups sugar, then 1 cup sugar.", "1 cup sugar", "1"),
+        ("Add 1-2cups sugar, then 1 cup sugar.", "1 cup sugar", "1"),
+        ("Add seven to 8 cups sugar.", "8 cups sugar", "8"),
+        ("Add 1 to about 2 cups sugar.", "2 cups sugar", "2"),
+        ("Add 1 heaped cup of sugar to 2 cups sugar.", "2 cups sugar", "2"),
+        ("Add .5 to 1 cup sugar.", ".5 to 1 cup sugar", "1"),
+        ("Add 1 tablespoon–¼ cup sugar.", "¼ cup sugar", "1/4"),
+        ("Add 1 cup (240 ml) to 2 cups sugar.", "2 cups sugar", "2"),
+        ("Add between half a cup and 1 cup sugar.", "1 cup sugar", "1"),
+        ("Add one-eighth to one-quarter cup sugar.", "one-quarter cup sugar", "1/4"),
+        ("Add 1 cup sugar instead of 2 cups honey.", "1 cup sugar", "1"),
+        ("Add up to 2 cups sugar.", "2 cups sugar", "2"),
+    ],
+)
+def test_step_level_ambiguity_uses_total(source: str, quote: str, amount: str) -> None:
+    item = _item(quantity=amount, reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": amount,
+                "fraction": None,
+                "quote": quote,
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="10"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_non_range_temperature_does_not_hide_step_amount() -> None:
+    source = "Add 1 cup sugar and heat oven to 350 degrees."
+    item = _item(quantity="1", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": "1 cup sugar",
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="3"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "step_amount"
+
+
+@pytest.mark.parametrize(
+    ("source", "basis", "quote"),
+    [
+        (
+            "Divide the sugar equally between two bowls.",
+            "equal_split",
+            "equally between two",
+        ),
+        (
+            "Divide the sugar equally between two bowls and whisk.",
+            "equal_split",
+            "equally between two",
+        ),
+        ("Add half of the sugar to one bowl.", "fraction", "half of the sugar"),
+    ],
+)
+def test_common_split_destinations_preserve_step_amount(
+    source: str, basis: str, quote: str
+) -> None:
+    item = _item(quantity="2", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis=basis,
+        fraction="1/2",
+        basis_evidence=[{"step_ref": "s1", "quote": quote}],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "step_amount"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Add 1 cup sugar and 1-1/2 cups flour.",
+        "Add 1 cup sugar; cut the butter in half to allow it to soften.",
+        "Add 1 cup sugar; transfer all to one bowl.",
+        "Stir 1 cup sugar into 2 cups flour.",
+    ],
+)
+def test_common_non_ranges_preserve_step_amount(source: str) -> None:
+    item = _item(quantity="1", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": "1 cup sugar",
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "step_amount"
+
+
+def test_hyphenated_other_ingredient_range_uses_total() -> None:
+    source = "Add 1 cup sugar and 1 to 2 cups sugar-free flour."
+    item = _item(quantity="1", reference_type="step_amount", quote="sugar")
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": source,
+            }
+        ],
+    )
+    result = _validated(
+        validate_step_annotations(
+            _snapshot(source, quantity="4"), _output("s1", item), target_step_ref="s1"
+        )
+    )
+    assert result.visible_rows[0].reference_type.value == "recipe_total_reference"
+
+
+def test_invalid_negative_total_cannot_be_used_as_fallback() -> None:
+    phrase = "1 tablespoon sugar"
+    item = _item(quantity="1", reference_type="step_amount", quote=phrase)
+    item["provenance"].update(
+        basis="explicit",
+        source_amounts=[
+            {
+                "step_ref": "s1",
+                "basis": "explicit",
+                "quantity": "1",
+                "fraction": None,
+                "quote": phrase,
+            }
+        ],
+    )
+    result = validate_step_annotations(
+        _snapshot(f"Add {phrase}.", quantity="-1"),
+        _output("s1", item),
+        target_step_ref="s1",
+    )
+    assert isinstance(result, RejectedOutput)
+    assert result.reasons[0].code is RejectionCode.AMOUNT
 
 
 @pytest.mark.parametrize(

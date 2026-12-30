@@ -8,6 +8,7 @@ external .env file during tests.
 import os
 import uuid
 from collections.abc import AsyncGenerator, Generator
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -39,6 +40,16 @@ from models.users import User
 
 
 settings = get_settings()
+
+
+@pytest.fixture(scope="session")
+def step_annotation_examples_dir() -> Path:
+    subdir = Path("contracts") / "step-ingredient-annotations" / "examples"
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / subdir
+        if candidate.is_dir():
+            return candidate
+    pytest.skip("step annotation contract examples are not available")
 
 
 async def _ensure_demo_user(db: AsyncSession) -> User:

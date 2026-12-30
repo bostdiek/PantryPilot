@@ -141,7 +141,8 @@ ordinary and partial cases. Unsupported or duplicate rows, source-total
 mismatches, mislabeled amount kinds, invalid target steps, and mismatched or
 unassessed evidence are zero-tolerance failures. Steps with no expected numeric
 reference, including missing-amount and withheld cases, do not add eligible
-opportunities.
+opportunities. A validated no-row or withheld result for an expected reminder
+counts as a coverage miss, not an unsupported numeric output.
 
 Qualification requires consistent provider, requested and returned model,
 reasoning setting, and versioned configuration across runs. Current contract,
@@ -149,7 +150,21 @@ validator, prompt, schema, projection, resolver, and model-configuration
 versions must match the run records. Missing returned-model evidence blocks
 qualification. Zero-tolerance output failures from earlier validated attempts
 remain failures even if a later retry succeeds; provider-only failures may be
-retried without introducing a numeric failure.
+retried without introducing a numeric failure. Source-mutation checks compare
+attempt metadata with the persistence fingerprint of the reference snapshot;
+the separate fixture-integrity hash is not a worker fingerprint.
+
+When a target or cited step contains an apparent range or alternative, the
+validator conservatively uses the labeled recipe total. This can also hide a
+valid step amount when the range or alternative concerns another ingredient,
+time, or action. For remainders, the same check covers all earlier steps.
+If a needed fallback total is missing, validation rejects the whole step rather
+than emitting an unsupported amount or dropping just one reminder.
+The detector recognizes selected numeric and common written-fraction ranges, including
+`to`, `through`, dashes, `between`, and explicit alternatives such as `or` and
+`instead of`. It also recognizes bounds such as `up to` and `at least`.
+This is a bounded heuristic: other wording may not be recognized and can be
+mistaken for a determined amount.
 
 Reference items may list `evidence_alternatives`, each a complete set of
 verbatim quote-and-offset spans supporting the same ingredient and role. The
