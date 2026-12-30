@@ -1,0 +1,1131 @@
+{
+  "contract": "pantrypilot.step-ingredient-annotations",
+  "examples_version": "1.0.0",
+  "snapshot_schema": "schemas/snapshot.v1.schema.json",
+  "set": "retired_exposed",
+  "scope": "12 synthetic v1.0.0 held-out cases, six ordinary and six partial, approved by the recipe owner before model outputs were inspected; do not use for prompt tuning.",
+  "status": "exposed_not_reusable",
+  "frozen_before_model_outputs": true,
+  "review_summary": {
+    "status": "owner-reviewed",
+    "statement": "All 12 synthetic cases were reviewed and approved for held-out use by the recipe owner before model outputs were inspected. This set is frozen and must not be used for prompt tuning."
+  },
+  "cases": [
+    {
+      "id": "synthetic-holdout-01",
+      "band": "easy",
+      "scenarios": [
+        "scalar_totals"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "rye flour",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "warm water",
+            "quantity": "1/2",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Whisk the rye flour and warm water together."
+          }
+        ]
+      },
+      "snapshot_sha256": "e78cab3dee6350b0a8ecfebadd8d3e82b4b513eb3a970d2b26242efbda0b1a43",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "cup",
+            "source": "total"
+          },
+          {
+            "id": "p2",
+            "ingredient_ref": "i2",
+            "quantity": "1/2",
+            "unit": "cup",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "rye flour",
+                    "start": 10
+                  }
+                ]
+              },
+              {
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "warm water",
+                    "start": 24
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "cup",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "portion_id": "p2",
+            "quantity": "1/2",
+            "unit": "cup",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-02",
+      "band": "easy",
+      "scenarios": [
+        "count_without_unit"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "eggs",
+            "quantity": "2",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Beat the eggs until smooth."
+          }
+        ]
+      },
+      "snapshot_sha256": "788afcdc8308c8f06a2d6afe9e67dbbf2d50d284a4becdc00dc9dbc2ff67a8fb",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "2",
+            "unit": null,
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "eggs",
+                    "start": 9
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "2",
+            "unit": null,
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-03",
+      "band": "grounding",
+      "scenarios": [
+        "fractional_liquid_total"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "vegetable broth",
+            "quantity": "3/4",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Pour vegetable broth into the skillet."
+          }
+        ]
+      },
+      "snapshot_sha256": "303df2ac6bfac4995820497eeee68a31f5a5340d073fc939dc3c5e04132d6eeb",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "3/4",
+            "unit": "cup",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "vegetable broth",
+                    "start": 5
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "3/4",
+            "unit": "cup",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-04",
+      "band": "grounding",
+      "scenarios": [
+        "multiple_spices_one_step"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "smoked paprika",
+            "quantity": "1",
+            "unit": "tsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "ground cumin",
+            "quantity": "1/2",
+            "unit": "tsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Stir in the smoked paprika and ground cumin."
+          }
+        ]
+      },
+      "snapshot_sha256": "e7b17a3ea77e1f8d0d947d73db510eb10eda962793c47213706505264a8a6a0e",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "1",
+            "unit": "tsp",
+            "source": "total"
+          },
+          {
+            "id": "p2",
+            "ingredient_ref": "i2",
+            "quantity": "1/2",
+            "unit": "tsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "smoked paprika",
+                    "start": 12
+                  }
+                ]
+              },
+              {
+                "portion_id": "p2",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "ground cumin",
+                    "start": 31
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "tsp",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i2",
+            "portion_id": "p2",
+            "quantity": "1/2",
+            "unit": "tsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-05",
+      "band": "grounding",
+      "scenarios": [
+        "preparation_then_use"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "tahini",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Measure tahini into a small bowl."
+          },
+          {
+            "ref": "s2",
+            "text": "Whisk the tahini with water."
+          }
+        ]
+      },
+      "snapshot_sha256": "7d62e1e2df8750862074446082fe3d5a7479ed78d1a66ed031d6a04a80c955cf",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "prepare",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "tahini",
+                    "start": 8
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "tahini",
+                    "start": 10
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "qualifier": null
+          },
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-06",
+      "band": "easy",
+      "scenarios": [
+        "whole_ingredient_total"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "lemon juice",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Finish the sauce with lemon juice."
+          }
+        ]
+      },
+      "snapshot_sha256": "a9efb56b012909b6d207d7c0475059f5df5ad63757e0b95caf68fbc0fdd13dbe",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "lemon juice",
+                    "start": 22
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s1",
+            "ingredient_ref": "i1",
+            "portion_id": "p1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-07",
+      "band": "hard",
+      "scenarios": [
+        "ambiguous_allocation"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "vegetable stock",
+            "quantity": "2",
+            "unit": "cups",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "fresh thyme",
+            "quantity": "1",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Divide the vegetable stock between the two pots."
+          },
+          {
+            "ref": "s2",
+            "text": "Scatter fresh thyme over the vegetables."
+          }
+        ]
+      },
+      "snapshot_sha256": "d4a21eac95491f7687156ba382bf9c5e02fe71bc3590d9ef896bd20d8bbfa61e",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i2",
+            "quantity": "1",
+            "unit": "tbsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "fresh thyme",
+                    "start": 8
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i2",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "tbsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-08",
+      "band": "hard",
+      "scenarios": [
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "red onion",
+            "quantity": "1",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "sunflower oil",
+            "quantity": "1",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Add the onion to the pan."
+          },
+          {
+            "ref": "s2",
+            "text": "Heat sunflower oil in the pan."
+          }
+        ]
+      },
+      "snapshot_sha256": "4c26773e62cb16ac22fa8f221b4007ae542e46c91b43da57cf3badae1a0a595d",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i2",
+            "quantity": "1",
+            "unit": "tbsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "sunflower oil",
+                    "start": 5
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i2",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "tbsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-09",
+      "band": "hard",
+      "scenarios": [
+        "quantity_conflict"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "maple syrup",
+            "quantity": "1/4",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "lime juice",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Pour 1/2 cup maple syrup into the saucepan."
+          },
+          {
+            "ref": "s2",
+            "text": "Stir in the lime juice."
+          }
+        ]
+      },
+      "snapshot_sha256": "af85a6de733cc1e483c4b237df2a1bdfd4c22fe6fbaff307fbc3b028750ca23e",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i2",
+            "quantity": "2",
+            "unit": "tbsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "lime juice",
+                    "start": 12
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i2",
+            "portion_id": "p1",
+            "quantity": "2",
+            "unit": "tbsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-10",
+      "band": "hard",
+      "scenarios": [
+        "ambiguous_allocation"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "toasted sesame seeds",
+            "quantity": "2",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "rice vinegar",
+            "quantity": "1",
+            "unit": "tbsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Sprinkle sesame seeds on the salad and reserve some for garnish."
+          },
+          {
+            "ref": "s2",
+            "text": "Whisk rice vinegar into the dressing."
+          }
+        ]
+      },
+      "snapshot_sha256": "67ff94abcf8311a502f02944b6b5aaf74a6affefbdbe477673fefe5299d6d921",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i2",
+            "quantity": "1",
+            "unit": "tbsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "ambiguous_allocation"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "rice vinegar",
+                    "start": 6
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i2",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "tbsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-11",
+      "band": "hard",
+      "scenarios": [
+        "ambiguous_identity"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "green chile",
+            "quantity": "1",
+            "unit": null,
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "garlic",
+            "quantity": "1",
+            "unit": "clove",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Add the chile to the skillet."
+          },
+          {
+            "ref": "s2",
+            "text": "Mince and add the garlic."
+          }
+        ]
+      },
+      "snapshot_sha256": "a9f6291700195dd51ac948c3625b395e54152571cf30f0d47b6a0b16bb191f5f",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i2",
+            "quantity": "1",
+            "unit": "clove",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "ambiguous_identity"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "garlic",
+                    "start": 18
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i2",
+            "portion_id": "p1",
+            "quantity": "1",
+            "unit": "clove",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    },
+    {
+      "id": "synthetic-holdout-12",
+      "band": "hard",
+      "scenarios": [
+        "quantity_conflict"
+      ],
+      "snapshot": {
+        "servings": null,
+        "ingredients": [
+          {
+            "ref": "i1",
+            "name": "oat milk",
+            "quantity": "1",
+            "unit": "cup",
+            "prep": null,
+            "optional": false,
+            "note": null
+          },
+          {
+            "ref": "i2",
+            "name": "ground cardamom",
+            "quantity": "1/4",
+            "unit": "tsp",
+            "prep": null,
+            "optional": false,
+            "note": null
+          }
+        ],
+        "steps": [
+          {
+            "ref": "s1",
+            "text": "Pour 2 cups oat milk into the pot."
+          },
+          {
+            "ref": "s2",
+            "text": "Season with ground cardamom."
+          }
+        ]
+      },
+      "snapshot_sha256": "14478cc72d21c56f3a9a4b7a16bd0b52a9bccfea692146a6ccf6bec225f85668",
+      "expected": {
+        "case_warnings": [],
+        "portions": [
+          {
+            "id": "p1",
+            "ingredient_ref": "i2",
+            "quantity": "1/4",
+            "unit": "tsp",
+            "source": "total"
+          }
+        ],
+        "steps": [
+          {
+            "step_ref": "s1",
+            "state": "withheld",
+            "reminders": [],
+            "warnings": [
+              "quantity_conflict"
+            ]
+          },
+          {
+            "step_ref": "s2",
+            "state": "add",
+            "reminders": [
+              {
+                "portion_id": "p1",
+                "role": "use",
+                "stated": false,
+                "evidence": [
+                  {
+                    "quote": "ground cardamom",
+                    "start": 12
+                  }
+                ]
+              }
+            ],
+            "warnings": []
+          }
+        ],
+        "visible_rows": [
+          {
+            "step_ref": "s2",
+            "ingredient_ref": "i2",
+            "portion_id": "p1",
+            "quantity": "1/4",
+            "unit": "tsp",
+            "qualifier": null
+          }
+        ]
+      },
+      "review": {
+        "status": "draft-ai-authored",
+        "notes": "Prior owner review covered allocation semantics only; exposed and not reusable for P05 qualification."
+      }
+    }
+  ],
+  "eligible_for_p05_qualification": false,
+  "requirements": "Historical allocation-contract data only. Do not use for prompt tuning or P05 qualification."
+}

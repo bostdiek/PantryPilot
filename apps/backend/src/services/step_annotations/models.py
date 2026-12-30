@@ -7,29 +7,20 @@ only codes, refs, paths, and counts.
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from .schema import SNAPSHOT_SCHEMA, schema_errors
 
 
 CONTRACT_VERSION = "1.0.0"
 # Bump when validator behavior changes without a contract change.
-VALIDATOR_VERSION = "1.0.1"
+VALIDATOR_VERSION = "3.0.4"
 
 
 class StepState(StrEnum):
-    ADD = "add"
-    ALREADY_PRESENT = "already_present"
+    REFERENCED = "referenced"
     WITHHELD = "withheld"
     NONE = "none"
-
-
-class Basis(StrEnum):
-    TOTAL = "total"
-    EXPLICIT = "explicit"
-    FRACTION = "fraction"
-    EQUAL_SPLIT = "equal_split"
-    REMAINDER = "remainder"
 
 
 class Role(StrEnum):
@@ -37,46 +28,25 @@ class Role(StrEnum):
     USE = "use"
 
 
+class ReferenceType(StrEnum):
+    STEP_AMOUNT = "step_amount"
+    RECIPE_TOTAL = "recipe_total_reference"
+
+
 class StepWarning(StrEnum):
-    AMBIGUOUS_ALLOCATION = "ambiguous_allocation"
     AMBIGUOUS_IDENTITY = "ambiguous_identity"
-    QUANTITY_CONFLICT = "quantity_conflict"
-    INVALID_INPUT = "invalid_input"
     MISSING_QUANTITY = "missing_quantity"
     UNSUPPORTED_INGREDIENT = "unsupported_ingredient"
+    INVALID_INPUT = "invalid_input"
     PREPARED_MIXTURE = "prepared_mixture"
     IGNORED_INSTRUCTION = "ignored_instruction"
-    UNIT_EQUIVALENCE_UNKNOWN = "unit_equivalence_unknown"
     INFERRED_GROUP = "inferred_group"
 
 
 WITHHOLDING_WARNINGS = frozenset(
     {
-        StepWarning.AMBIGUOUS_ALLOCATION,
         StepWarning.AMBIGUOUS_IDENTITY,
-        StepWarning.QUANTITY_CONFLICT,
         StepWarning.INVALID_INPUT,
-    }
-)
-
-
-class FailureRule(StrEnum):
-    """A check that withholds a step without rejecting the whole output."""
-
-    EVIDENCE = "evidence"
-    ARITHMETIC = "arithmetic"
-    OVER_ALLOCATION = "over_allocation"
-    REMAINDER_DEPENDENCIES = "remainder_dependencies"
-    STATE = "state"
-    PORTION = "portion"
-
-
-QUANTITY_RULES = frozenset(
-    {
-        FailureRule.ARITHMETIC,
-        FailureRule.OVER_ALLOCATION,
-        FailureRule.REMAINDER_DEPENDENCIES,
-        FailureRule.PORTION,
     }
 )
 
@@ -86,8 +56,13 @@ class RejectionCode(StrEnum):
 
     MALFORMED_JSON = "malformed_json"
     SCHEMA = "schema"
-    STEP_LIST = "step_list"
+    TARGET_STEP = "target_step"
     REFERENCE = "reference"
+    AMOUNT = "amount"
+    UNIT = "unit"
+    LABEL = "label"
+    EVIDENCE = "evidence"
+    DUPLICATE_ITEM = "duplicate_item"
 
 
 def canonical(value: Fraction) -> str:
@@ -131,6 +106,7 @@ class SnapshotIngredient:
     ref: str
     name: str
     quantity: Fraction | None
+    quantity_text: str | None = field(repr=False)
     unit: str | None
     prep: Prep | None
     optional: bool
@@ -157,6 +133,7 @@ def _ingredient(data: dict[str, Any]) -> SnapshotIngredient:
         ref=data["ref"],
         name=data["name"],
         quantity=None if quantity is None else parse_amount(quantity),
+        quantity_text=quantity,
         unit=data["unit"],
         prep=None if prep is None else Prep(prep["method"], prep["size_descriptor"]),
         optional=data["optional"],
@@ -234,15 +211,6 @@ class RejectedOutput:
 
 
 @dataclass(frozen=True, slots=True)
-class RuleFailure:
-    """A failed check. ``portion_id`` is None for step-level checks."""
-
-    rule: FailureRule
-    step_ref: str
-    portion_id: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class EvidenceSpan:
     """A verbatim quote and its 0-based Unicode code-point offset in the step.
 
@@ -255,91 +223,84 @@ class EvidenceSpan:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceEvidence:
+    step_ref: str
+    span: EvidenceSpan
+
+
+@dataclass(frozen=True, slots=True)
+class SourceAmount:
+    evidence: SourceEvidence
+    basis: str
+    quantity: str
+    fraction: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AmountProvenance:
+    basis: str
+    fraction: str | None
+    basis_evidence: tuple[SourceEvidence, ...]
+    source_amounts: tuple[SourceAmount, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Reminder:
-    portion_id: str
     ingredient_ref: str
     role: Role
-    stated: bool
     evidence: tuple[EvidenceSpan, ...]
+    provenance: AmountProvenance
+    fallback_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ResolvedStep:
-    """A step's final result. Withheld steps keep reminders but never show them."""
+    """A target step's validated result, or an explicit withheld/empty state."""
 
     step_ref: str
     state: StepState
     warnings: tuple[StepWarning, ...]
-    model_state: StepState
     reminders: tuple[Reminder, ...]
 
 
 @dataclass(frozen=True, slots=True)
-class ResolvedPortion:
-    """A portion whose first declaration passed its item checks.
-
-    Only accepted first declarations appear in ``ValidatedAnnotations.portions``.
-    Failed claims stay in the private ledger for allocation checks. Failures apply
-    forward only: ``failed_at_step`` is the first step from which later uses fail,
-    and ``failure`` is the rule those uses report after the whole output is checked.
-    Earlier uses stand, so use ``ValidatedAnnotations.visible_rows`` to decide
-    what to show.
-    """
-
-    id: str
-    ingredient_ref: str
-    quantity: Fraction
-    unit: str | None = field(repr=False)
-    source: Basis
-    failure: FailureRule | None
-    failed_at_step: str | None
-
-    @property
-    def canonical_quantity(self) -> str:
-        return canonical(self.quantity)
-
-
-@dataclass(frozen=True, slots=True)
 class VisibleRow:
-    """A reminder the recipe page may show beside a step."""
+    """A source-bound step amount or listed recipe-total reference."""
 
     step_ref: str
     ingredient_ref: str
-    portion_id: str
     quantity: str
     unit: str | None = field(repr=False)
-    qualifier: Literal["remaining"] | None
+    reference_type: ReferenceType
 
 
 @dataclass(frozen=True, slots=True)
 class ValidatedAnnotations:
-    """Output that passed whole-output checks. Failing steps are withheld."""
+    """One target-step result that passed source and evidence validation."""
 
     contract_version: str
+    target_step_ref: str
     steps: tuple[ResolvedStep, ...]
-    portions: tuple[ResolvedPortion, ...]
     visible_rows: tuple[VisibleRow, ...]
-    warnings: tuple[Literal["missing_steps"], ...]
-    failures: tuple[RuleFailure, ...]
 
     def log_summary(self) -> dict[str, object]:
         return {
             "outcome": "validated",
             "contract_version": self.contract_version,
             "validator_version": VALIDATOR_VERSION,
-            "steps": len(self.steps),
-            "withheld_steps": [
-                s.step_ref for s in self.steps if s.state is StepState.WITHHELD
-            ],
+            "target_step_ref": self.target_step_ref,
+            "state": self.steps[0].state.value if self.steps else None,
             "visible_rows": len(self.visible_rows),
-            "failures": [
-                {
-                    "rule": f.rule.value,
-                    "step_ref": f.step_ref,
-                    "portion_id": f.portion_id,
-                }
-                for f in self.failures
-            ],
+            "source_conflict_fallbacks": sum(
+                reminder.fallback_reason == "source_conflict"
+                for step in self.steps
+                for reminder in step.reminders
+            ),
+            "incomplete_source_fallbacks": sum(
+                reminder.fallback_reason == "source_incomplete"
+                for step in self.steps
+                for reminder in step.reminders
+            ),
         }
 
 

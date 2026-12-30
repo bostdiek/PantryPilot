@@ -1,150 +1,135 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "pantrypilot.step-ingredient-annotations/output-quantity/1",
-  "title": "Candidate A (quantity): model returns amounts with provenance",
+  "title": "Target-step ingredient amounts and recipe-total references",
   "type": "object",
   "properties": {
-    "steps": {
+    "step_ref": {
+      "type": "string",
+      "pattern": "^s[1-9][0-9]*$"
+    },
+    "items": {
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "step_ref": {
+          "ingredient_ref": {
             "type": "string",
-            "pattern": "^s[1-9][0-9]*$"
+            "pattern": "^i[1-9][0-9]*$"
           },
-          "state": {
+          "quantity": {
             "type": "string",
-            "enum": [
-              "add",
-              "already_present",
-              "withheld",
-              "none"
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$|^[1-9][0-9]*/[1-9][0-9]*$"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
             ]
           },
-          "items": {
+          "reference_type": {
+            "type": "string",
+            "enum": [
+              "step_amount",
+              "recipe_total_reference"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "prepare",
+              "use"
+            ]
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "basis": {
+                "type": "string",
+                "enum": ["total", "explicit", "fraction", "equal_split", "remainder"]
+              },
+              "fraction": {
+                "type": ["string", "null"],
+                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$|^[1-9][0-9]*/[1-9][0-9]*$"
+              },
+              "basis_evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "step_ref": {
+                      "type": "string",
+                      "pattern": "^s[1-9][0-9]*$"
+                    },
+                    "quote": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["step_ref", "quote"],
+                  "additionalProperties": false
+                }
+              },
+              "source_amounts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "step_ref": {
+                      "type": "string",
+                      "pattern": "^s[1-9][0-9]*$"
+                    },
+                    "basis": {
+                      "type": "string",
+                      "enum": ["explicit", "fraction", "equal_split"]
+                    },
+                    "quantity": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$|^[1-9][0-9]*/[1-9][0-9]*$"
+                    },
+                    "fraction": {
+                      "type": ["string", "null"],
+                      "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$|^[1-9][0-9]*/[1-9][0-9]*$"
+                    },
+                    "quote": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": ["step_ref", "basis", "quantity", "fraction", "quote"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["basis", "fraction", "basis_evidence", "source_amounts"],
+            "additionalProperties": false
+          },
+          "evidence": {
             "type": "array",
+            "minItems": 1,
             "items": {
               "type": "object",
               "properties": {
-                "ingredient_ref": {
+                "quote": {
                   "type": "string",
-                  "pattern": "^i[1-9][0-9]*$"
-                },
-                "portion_id": {
-                  "type": "string",
-                  "pattern": "^p[1-9][0-9]*$"
-                },
-                "role": {
-                  "type": "string",
-                  "enum": [
-                    "prepare",
-                    "use"
-                  ]
-                },
-                "stated": {
-                  "type": "boolean"
-                },
-                "quantity": {
-                  "type": "string",
-                  "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$|^[1-9][0-9]*/[1-9][0-9]*$"
-                },
-                "unit": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "provenance": {
-                  "type": "object",
-                  "properties": {
-                    "basis": {
-                      "type": "string",
-                      "enum": [
-                        "total",
-                        "explicit",
-                        "fraction",
-                        "equal_split",
-                        "remainder"
-                      ]
-                    },
-                    "fraction": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$|^[1-9][0-9]*/[1-9][0-9]*$"
-                    },
-                    "after_portions": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^p[1-9][0-9]*$"
-                      }
-                    }
-                  },
-                  "required": [
-                    "basis",
-                    "fraction",
-                    "after_portions"
-                  ],
-                  "additionalProperties": false
-                },
-                "evidence": {
-                  "type": "array",
-                  "minItems": 1,
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "quote": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "quote"
-                    ],
-                    "additionalProperties": false
-                  }
+                  "minLength": 1
                 }
               },
               "required": [
-                "ingredient_ref",
-                "portion_id",
-                "role",
-                "stated",
-                "quantity",
-                "unit",
-                "provenance",
-                "evidence"
+                "quote"
               ],
               "additionalProperties": false
-            }
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "ambiguous_allocation",
-                "ambiguous_identity",
-                "missing_quantity",
-                "quantity_conflict",
-                "unsupported_ingredient",
-                "invalid_input",
-                "prepared_mixture",
-                "ignored_instruction",
-                "unit_equivalence_unknown",
-                "inferred_group"
-              ]
             }
           }
         },
         "required": [
-          "step_ref",
-          "state",
-          "items",
-          "warnings"
+          "ingredient_ref",
+          "quantity",
+          "unit",
+          "reference_type",
+          "role",
+          "provenance",
+          "evidence"
         ],
         "additionalProperties": false
       }
@@ -154,13 +139,20 @@
       "items": {
         "type": "string",
         "enum": [
-          "missing_steps"
+          "ambiguous_identity",
+          "missing_quantity",
+          "unsupported_ingredient",
+          "invalid_input",
+          "prepared_mixture",
+          "ignored_instruction",
+          "inferred_group"
         ]
       }
     }
   },
   "required": [
-    "steps",
+    "step_ref",
+    "items",
     "warnings"
   ],
   "additionalProperties": false

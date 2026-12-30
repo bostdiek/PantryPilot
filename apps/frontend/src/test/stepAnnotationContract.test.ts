@@ -16,18 +16,18 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
   const cases = examples?.cases ?? [];
   const byId = (id: string) => cases.find((c) => c.id === id)!;
 
-  it('loads all 36 development cases', () => {
+  it('loads all 42 development cases', () => {
     expect(examples?.contract).toBe('pantrypilot.step-ingredient-annotations');
     expect(cases.map((c) => c.id)).toEqual(
-      Array.from({ length: 36 }, (_, i) => String(i + 1).padStart(2, '0'))
+      Array.from({ length: 42 }, (_, i) => String(i + 1).padStart(2, '0'))
     );
   });
 
-  it('only shows rows on add steps and never on withheld steps', () => {
+  it('only shows rows on referenced steps and never on withheld steps', () => {
     for (const example of cases) {
       for (const step of example.expected.steps) {
         const rows = visibleRowsForStep(example, step.step_ref);
-        if (step.state !== 'add') expect(rows).toEqual([]);
+        if (step.state !== 'referenced') expect(rows).toEqual([]);
         else expect(rows.length).toBeGreaterThan(0);
       }
     }
@@ -40,8 +40,8 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
       );
       for (const step of example.expected.steps) {
         const codePoints = texts.get(step.step_ref)!;
-        for (const { quote, start } of step.reminders.flatMap(
-          (r) => r.evidence
+        for (const { quote, start } of step.items.flatMap(
+          (item) => item.evidence
         )) {
           const length = Array.from(quote).length;
           expect(codePoints.slice(start, start + length).join('')).toBe(quote);
@@ -50,28 +50,37 @@ describe.skipIf(!examples)('step annotation contract examples', () => {
     }
     const [step] = byId('36').snapshot.steps;
     expect(step.text.indexOf('olive oil')).toBe(12);
-    expect(byId('36').expected.steps[0].reminders[0].evidence[0].start).toBe(
-      11
-    );
+    expect(byId('36').expected.steps[0].items[0].evidence[0].start).toBe(11);
   });
 
-  it('shows the same portion beside the preparation and later use steps', () => {
+  it('shows the recipe total beside preparation and later use steps', () => {
     const onion = byId('06');
     const [prep] = visibleRowsForStep(onion, 's1');
     const [use] = visibleRowsForStep(onion, 's2');
     expect(prep).toMatchObject({ quantity: '1', unit: null });
-    expect(use.portion_id).toBe(prep.portion_id);
+    expect(use).toMatchObject({
+      quantity: prep.quantity,
+      unit: prep.unit,
+      reference_type: 'recipe_total_reference',
+    });
   });
 
-  it('labels remainder rows and skips amounts the step already states', () => {
-    const sugar = byId('14');
-    expect(visibleRowsForStep(sugar, 's1')).toEqual([]);
-    expect(visibleRowsForStep(sugar, 's2')).toEqual([
-      expect.objectContaining({
-        quantity: '1/2',
-        unit: 'cup',
-        qualifier: 'remaining',
-      }),
+  it('shows determined step amounts for repeated uses and the remainder', () => {
+    const example = byId('14');
+    const rows = example.expected.visible_rows.filter(
+      (row) => row.ingredient_ref === example.snapshot.ingredients[0].ref
+    );
+    expect(rows.map((row) => row.quantity)).toEqual(['1/2', '1/2']);
+    expect(rows.every((row) => row.reference_type === 'step_amount')).toBe(
+      true
+    );
+  });
+
+  it('uses a labeled recipe total when a split is unknown', () => {
+    const example = byId('12');
+    expect(example.expected.visible_rows).toMatchObject([
+      { quantity: '3', reference_type: 'recipe_total_reference' },
+      { quantity: '3', reference_type: 'recipe_total_reference' },
     ]);
   });
 });
